@@ -113,6 +113,7 @@ const getNavGroups = (user) => {
       {
         label: 'Students & Billing',
         items: [
+          ...(can('students.create') ? [{ label: 'Admission', icon: 'UserPlus', path: ROUTES.ACCOUNTANT_ADMISSION }] : []),
           { label: 'Search Student', icon: 'Search',    path: ROUTES.ACCOUNTANT_STUDENTS },
           { label: 'Invoices',        icon: 'FileStack', path: ROUTES.ACCOUNTANT_INVOICES },
           { label: 'Receipts',        icon: 'Receipt',   path: ROUTES.ACCOUNTANT_RECEIPTS },
@@ -228,6 +229,7 @@ const getNavGroups = (user) => {
       items: [
         { label: 'Classes',       icon: 'School',         path: ROUTES.CLASSES,      roles: [ROLES.ADMIN, ROLES.TEACHER] },
         { label: 'Students',      icon: 'Users',          path: ROUTES.STUDENTS,     roles: [ROLES.ADMIN, ROLES.TEACHER] },
+        { label: 'Admission',     icon: 'UserPlus',       path: ROUTES.STUDENT_NEW,  roles: [ROLES.ADMIN] },
         { label: 'Academic Calendar', icon: 'Calendar',   path: ROUTES.ACADEMIC_CALENDAR, roles: [ROLES.ADMIN, ROLES.TEACHER, ROLES.ACCOUNTANT, ROLES.RECEPTIONIST] },
         { label: 'Enrollment',    icon: 'BookOpenCheck',  path: ROUTES.ENROLLMENTS,  roles: [ROLES.ADMIN, ROLES.TEACHER] },
         { label: 'Attendance',    icon: 'CalendarCheck',  path: ROUTES.ATTENDANCE,   roles: [ROLES.ADMIN, ROLES.TEACHER] },
@@ -423,26 +425,29 @@ const NavItem = ({ item, collapsed }) => {
         to={item.path}
         title={collapsed && !hasChildren ? item.label : undefined}
         onClick={handleClick}
-        className={({ isActive }) =>
-          cn(
+        className={({ isActive }) => {
+          const isItemActive = isActive && item.path !== '#' && !(item.path === ROUTES.STUDENTS && location.pathname === ROUTES.STUDENT_NEW)
+          return cn(
             'group relative flex items-center gap-3 rounded-xl px-3 py-2.5',
             'text-sm font-medium select-none outline-none',
             'transition-all duration-200 ease-out cursor-pointer',
             collapsed && 'justify-center px-0 mx-auto w-10 h-10 rounded-xl',
             // Highlight if active path OR a child is active OR flyout/dropdown is clicked open
-            ((isActive && item.path !== '#') || isChildActive || isClicked)
+            (isItemActive || isChildActive || isClicked)
               ? 'bg-[var(--color-sidebar-active)] text-white shadow-[0_4px_14px_rgba(16,185,129,0.25)]'
               : 'text-[var(--color-sidebar-text)] hover:bg-[var(--color-sidebar-hover)] hover:text-[var(--color-text-primary)]'
           )
-        }
+        }}
       >
-        {({ isActive }) => (
+        {({ isActive }) => {
+          const isItemActive = isActive && item.path !== '#' && !(item.path === ROUTES.STUDENTS && location.pathname === ROUTES.STUDENT_NEW)
+          return (
           <>
             <span
               className="shrink-0 transition-transform duration-200"
               style={{
-                opacity   : ((isActive && item.path !== '#') || isChildActive || isClicked) ? 1 : 0.75,
-                transform : ((isActive && item.path !== '#') || isChildActive || isClicked) ? 'scale(1.05)' : 'scale(1)',
+                opacity   : (isItemActive || isChildActive || isClicked) ? 1 : 0.75,
+                transform : (isItemActive || isChildActive || isClicked) ? 'scale(1.05)' : 'scale(1)',
               }}
             >
               <NavIcon name={item.icon} size={17} />
@@ -488,7 +493,8 @@ const NavItem = ({ item, collapsed }) => {
               </div>
             )}
           </>
-        )}
+          )
+        }}
       </NavLink>
 
       {/* Flyout Submenu (only in collapsed mode) */}

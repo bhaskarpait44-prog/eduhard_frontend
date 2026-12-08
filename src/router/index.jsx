@@ -277,6 +277,7 @@ const router = createBrowserRouter([
       { path: 'expenses', element: <Lazy component={ExpenseTracker} /> },
       { path: 'payroll', element: <Lazy component={PayrollDashboard} /> },
       { path: 'collect', element: <Lazy component={FeeCollection} /> },
+      { path: 'admission', element: <Lazy component={AdmitStudentPage} /> },
       { path: 'students', element: <Lazy component={StudentFeeList} /> },
       { path: 'students/:id/fees', element: <Lazy component={StudentFeeDetail} /> },
       { path: 'fee-structure', element: <Lazy component={FeeStructureView} /> },
@@ -509,7 +510,7 @@ const router = createBrowserRouter([
       {
         path: ROUTES.STUDENT_NEW,
         element: (
-          <ProtectedRoute roles={[ROLES.ADMIN]}>
+          <ProtectedRoute roles={[ROLES.ADMIN, ROLES.ACCOUNTANT]}>
             <Lazy component={AdmitStudentPage} />
           </ProtectedRoute>
         ),

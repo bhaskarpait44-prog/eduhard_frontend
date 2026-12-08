@@ -26,7 +26,7 @@ const itemVariants = {
   }
 }
 import {
-  Plus, Search, Users, ChevronRight,
+  Search, Users, ChevronRight,
   ChevronLeft, X, LayoutGrid, LayoutList,
   MoreVertical, Eye, Pencil, Trash2,
   ExternalLink, Filter, Upload, Download, FileDown, IdCard
@@ -558,9 +558,6 @@ const StudentsPage = () => {
               >
                 Import
               </Button>
-              <Button icon={Plus} onClick={() => navigate(ROUTES.STUDENT_NEW)}>
-                Admit Student
-              </Button>
             </div>
           )}
         </div>
@@ -662,10 +659,7 @@ const StudentsPage = () => {
           <EmptyState
             icon={Users}
             title={hasActiveFilters ? "No students found" : "No students yet"}
-            description={hasActiveFilters ? "Try adjusting your search or filters." : "Start by admitting your first student."}
-            action={!hasActiveFilters && isAdmin && (
-              <Button icon={Plus} onClick={() => navigate(ROUTES.STUDENT_NEW)}>Admit Student</Button>
-            )}
+            description={hasActiveFilters ? "Try adjusting your search or filters." : "No students have been admitted yet."}
           />
         ) : view === 'grid' ? (
           <motion.div 

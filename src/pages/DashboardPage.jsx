@@ -26,7 +26,7 @@ const itemVariants = {
 }
 import {
   Users, CalendarCheck, IndianRupee, ClipboardList,
-  Plus, RefreshCw, ClipboardCheck, RefreshCcw,
+  RefreshCw, ClipboardCheck, RefreshCcw,
   UserPlus, Wallet, LogOut, GraduationCap,
   ArrowRight, Search, Clock, ArrowRightLeft, TrendingUp
 } from 'lucide-react'
@@ -198,14 +198,6 @@ const DashboardPage = () => {
             title="Perform a full page reload with lighting effect"
           >
             Hard Reload
-          </Button>
-          <Button 
-            variant="primary" 
-            icon={Plus} 
-            onClick={() => navigate(ROUTES.STUDENT_NEW)}
-            size="sm"
-          >
-            New Admission
           </Button>
         </div>
       </div>

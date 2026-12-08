@@ -37,7 +37,7 @@ export const AttendanceTrendChart = ({ data = [] }) => {
   }
 
   return (
-    <ResponsiveContainer width="100%" height="100%">
+    <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 400, height: 240 }}>
       <AreaChart data={data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
         <defs>
           <linearGradient id="colorAttendance" x1="0" y1="0" x2="0" y2="1">
@@ -80,7 +80,7 @@ export const FeeStatusChart = ({ collected = 0, pending = 0 }) => {
   ]
 
   return (
-    <ResponsiveContainer width="100%" height="100%">
+    <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 300, height: 200 }}>
       <BarChart data={data} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
         <XAxis type="number" hide />
         <YAxis 

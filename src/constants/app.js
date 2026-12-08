@@ -191,6 +191,7 @@ export const ROUTES = {
   ACCOUNTANT_EXPENSES: '/accountant/expenses',
   ACCOUNTANT_PAYROLL: '/accountant/payroll',
   ACCOUNTANT_COLLECTION: '/accountant/collect',
+  ACCOUNTANT_ADMISSION: '/accountant/admission',
   ACCOUNTANT_STUDENTS: '/accountant/students',
   ACCOUNTANT_STUDENT_FEES: '/accountant/students/:id/fees',
   ACCOUNTANT_FEE_STRUCTURE: '/accountant/fee-structure',

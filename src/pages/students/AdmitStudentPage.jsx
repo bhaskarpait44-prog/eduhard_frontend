@@ -3,11 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, Check, Loader2, AlertCircle } from 'lucide-react'
 import useAdminStudentStore from '@/store/studentStore'
 import useSessionStore from '@/store/sessionStore'
+import useAuthStore from '@/store/authStore'
 import useToast from '@/hooks/useToast'
 import usePageTitle from '@/hooks/usePageTitle'
 import { createEnrollment } from '@/api/enrollmentsApi'
 import { assignSubjects } from '@/api/studentSubjectsApi'
-import { ROUTES } from '@/constants/app'
+import { ROUTES, ROLES } from '@/constants/app'
 import Button from '@/components/ui/Button'
 import StepIdentity from './admit/StepIdentity'
 import StepProfile from './admit/StepProfile'
@@ -31,6 +32,8 @@ const AdmitStudentPage = () => {
   usePageTitle('Admit New Student')
   const navigate = useNavigate()
   const { toastError } = useToast()
+  const user = useAuthStore((state) => state.user)
+  const isAccountant = user?.role === ROLES.ACCOUNTANT
   const { createStudent } = useAdminStudentStore()
   const { currentSession, fetchCurrentSession, isLoading } = useSessionStore()
 
@@ -41,7 +44,7 @@ const AdmitStudentPage = () => {
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   useEffect(() => {
-    fetchCurrentSession()
+    fetchCurrentSession(true)
   }, [fetchCurrentSession])
 
   // Save wizard state to sessionStorage when partial success occurs
@@ -268,7 +271,7 @@ const AdmitStudentPage = () => {
           <button
             onClick={() => {
               if (admittedStudent && step === 3) return
-              step > 1 ? goBack() : navigate(ROUTES.STUDENTS)
+              step > 1 ? goBack() : navigate(isAccountant ? ROUTES.ACCOUNTANT_DASHBOARD : ROUTES.STUDENTS)
             }}
             disabled={admittedStudent && step === 3}
             className={`p-2 rounded-xl transition-colors ${admittedStudent && step === 3 ? 'opacity-30 cursor-not-allowed' : ''}`}
@@ -397,7 +400,11 @@ const AdmitStudentPage = () => {
       {step === 7 && (
         <StepSuccess
           student={admittedStudent}
-          onViewStudent={() => navigate(`${ROUTES.STUDENTS}/${admittedStudent?.id}`)}
+          onViewStudent={() => navigate(
+            isAccountant
+              ? ROUTES.ACCOUNTANT_STUDENT_FEES.replace(':id', admittedStudent?.id)
+              : `${ROUTES.STUDENTS}/${admittedStudent?.id}`
+          )}
           onAdmitAnother={() => {
             setStep(1)
             setFormData({})

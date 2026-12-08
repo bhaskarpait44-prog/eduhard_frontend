@@ -32,15 +32,22 @@ const useSessionStore = create((set, get) => ({
   },
 
   // ── Fetch current session ───────────────────────────────────────────
-  fetchCurrentSession: async () => {
-    if (get().hasFetchedCurrentSession) return get().currentSession
+  fetchCurrentSession: async (force = false) => {
+    if (!force && get().hasFetchedCurrentSession && get().currentSession) {
+      return get().currentSession
+    }
     try {
       const res = await api.getCurrentSession()
-      set({ currentSession: res.data || null, hasFetchedCurrentSession: true })
-      return res.data
+      let session = res.data || null
+      if (!session) {
+        const listRes = await api.getSessions({ status: 'active', limit: 1 })
+        session = listRes.data?.sessions?.[0] || null
+      }
+      set({ currentSession: session, hasFetchedCurrentSession: Boolean(session) })
+      return session
     } catch {
-      set({ hasFetchedCurrentSession: true })
-      // Not critical — silently fail
+      set({ hasFetchedCurrentSession: false })
+      return null
     }
   },
 
