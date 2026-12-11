@@ -7,13 +7,14 @@ import { getDefaultPermissionsForRole } from '@/utils/permissions'
 
 const normalizeUser = (user) => {
   if (!user) return null
+  const normalizedRole = user.role === 'super_admin' ? 'admin' : user.role
 
   return {
     ...user,
-    role: user.role === 'super_admin' ? 'admin' : user.role,
-    permissions: Array.isArray(user.permissions) && user.permissions.length > 0
+    role: normalizedRole,
+    permissions: Array.isArray(user.permissions)
       ? user.permissions
-      : getDefaultPermissionsForRole(user.role === 'super_admin' ? 'admin' : user.role),
+      : getDefaultPermissionsForRole(normalizedRole),
   }
 }
 
@@ -41,21 +42,26 @@ const useAuthStore = create(
           const { data, message } = res
           const payload = data || res
 
-          const { token, refresh_token, user } = payload || {}
+          const { token, refresh_token, user, permissions } = payload || {}
 
           if (!token || !user) {
             throw new Error(message || 'Login failed - invalid response')
           }
 
+          const normalizedUser = normalizeUser({
+            ...user,
+            permissions: Array.isArray(permissions) ? permissions : user.permissions,
+          })
+
           set({
             token,
             refreshToken: refresh_token || null,
-            user: normalizeUser(user),
+            user: normalizedUser,
             isLoading: false,
             error: null,
           })
 
-          return { success: true, user }
+          return { success: true, user: normalizedUser }
 
         } catch (err) {
           set({ isLoading: false, error: err.message || 'Login failed' })
@@ -69,21 +75,26 @@ const useAuthStore = create(
           const res = await authApi.studentLogin(credentials)
           const { data, message } = res
           const payload = data || res
-          const { token, refresh_token, user } = payload || {}
+          const { token, refresh_token, user, permissions } = payload || {}
 
           if (!token || !user) {
             throw new Error(message || 'Student login failed - invalid response')
           }
 
+          const normalizedUser = normalizeUser({
+            ...user,
+            permissions: Array.isArray(permissions) ? permissions : user.permissions,
+          })
+
           set({
             token,
             refreshToken: refresh_token || null,
-            user: normalizeUser(user),
+            user: normalizedUser,
             isLoading: false,
             error: null,
           })
 
-          return { success: true, user }
+          return { success: true, user: normalizedUser }
         } catch (err) {
           set({ isLoading: false, error: err.message || 'Student login failed' })
           return { success: false, message: err.message }
@@ -98,15 +109,22 @@ const useAuthStore = create(
       clearError: () => set({ error: null }),
 
       loginWithQr: (payload) => {
-        const { token, refresh_token, user } = payload || {}
+        const { token, refresh_token, user, permissions } = payload || {}
         set({
           token,
           refreshToken: refresh_token || null,
-          user: normalizeUser(user),
+          user: normalizeUser(user ? {
+            ...user,
+            permissions: Array.isArray(permissions) ? permissions : user.permissions,
+          } : null),
           isLoading: false,
           error: null,
         })
       },
+
+      setForcePasswordChange: (flag) => set((state) => ({
+        user: state.user ? { ...state.user, force_password_change: Boolean(flag) } : null,
+      })),
 
       // Called by Axios interceptor after a successful silent refresh
       updateToken: (token, refreshToken) => {

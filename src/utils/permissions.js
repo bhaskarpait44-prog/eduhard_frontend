@@ -131,6 +131,7 @@ export function getDefaultPermissionsForRole(role) {
       PERMISSION.RESULTS_VIEW, PERMISSION.RESULTS_ENTER,
       PERMISSION.NOTICES_VIEW, PERMISSION.NOTICES_POST,
       PERMISSION.CLASSES_VIEW,
+      PERMISSION.CALENDAR_VIEW,
     ],
     accountant : [
       PERMISSION.FEES_VIEW,
@@ -138,8 +139,27 @@ export function getDefaultPermissionsForRole(role) {
       PERMISSION.FEES_EDIT,
       PERMISSION.FEES_REPORT,
       PERMISSION.REPORTS_EXPORT,
+      PERMISSION.CALENDAR_VIEW,
       PERMISSION.STUDENTS_VIEW,
       PERMISSION.STUDENTS_CREATE,
+    ],
+    librarian  : [
+      PERMISSION.STUDENTS_VIEW,
+      PERMISSION.NOTICES_VIEW,
+      PERMISSION.CALENDAR_VIEW,
+    ],
+    receptionist: [
+      PERMISSION.STUDENTS_VIEW,
+      PERMISSION.STUDENTS_CREATE,
+      PERMISSION.STUDENTS_EDIT,
+      PERMISSION.NOTICES_VIEW,
+      PERMISSION.CALENDAR_VIEW,
+    ],
+    staff      : [
+      PERMISSION.STUDENTS_VIEW,
+      PERMISSION.ATTENDANCE_VIEW,
+      PERMISSION.NOTICES_VIEW,
+      PERMISSION.CALENDAR_VIEW,
     ],
     student    : [PERMISSION.RESULTS_VIEW, PERMISSION.NOTICES_VIEW],
     parent     : [PERMISSION.RESULTS_VIEW, PERMISSION.NOTICES_VIEW, PERMISSION.FEES_VIEW],
@@ -256,6 +276,15 @@ export const PERMISSION_CATEGORIES = [
       { name: PERMISSION.NOTICES_ALL_CLASSES, label: 'Post to All Classes', description: 'Send school-wide notices' },
       { name: PERMISSION.NOTICES_EDIT,        label: 'Edit Notices',        description: 'Edit published notices' },
       { name: PERMISSION.NOTICES_DELETE,      label: 'Delete Notices',      description: 'Delete notice board entries' },
+    ],
+  },
+  {
+    key   : 'calendar',
+    label : 'Calendar',
+    permissions: [
+      { name: PERMISSION.CALENDAR_VIEW,   label: 'View Calendar',   description: 'View academic calendar and holidays' },
+      { name: PERMISSION.CALENDAR_CREATE, label: 'Create Calendar', description: 'Create academic calendar events' },
+      { name: PERMISSION.CALENDAR_EDIT,   label: 'Edit Calendar',   description: 'Edit academic calendar events' },
     ],
   },
 ]

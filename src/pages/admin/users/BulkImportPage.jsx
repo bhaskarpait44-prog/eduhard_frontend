@@ -12,15 +12,38 @@ import { ROUTES } from '@/constants/app'
 const STEPS = ['Download Template', 'Upload File', 'Review & Validate', 'Processing', 'Summary']
 const IMPORTABLE_ROLES = ['admin', 'teacher', 'accountant', 'student', 'parent', 'staff', 'librarian', 'receptionist']
 
+function splitCsvLine(line) {
+  const result = []
+  let current = ''
+  let inQuotes = false
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"'
+        i += 1
+      } else {
+        inQuotes = !inQuotes
+      }
+    } else if (ch === ',' && !inQuotes) {
+      result.push(current.trim())
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  result.push(current.trim())
+  return result
+}
+
 function parseCSV(text) {
-  const lines = text.trim().split('\n')
-  const headers = lines[0]
-    .split(',')
-    .map(h => h.trim().replace(/^"(.*)"$/, '$1').toLowerCase().replace(/\s+/g, '_').replace(/[^a-z_]/g, ''))
+  const lines = text.trim().split(/\r?\n/)
+  const headers = splitCsvLine(lines[0])
+    .map(h => h.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z_]/g, ''))
 
   const rows = []
   for (let i = 1; i < lines.length; i += 1) {
-    const values = lines[i].split(',').map(v => v.trim().replace(/^"(.*)"$/, '$1'))
+    const values = splitCsvLine(lines[i])
     if (values.every(v => !v)) continue
 
     const row = {}
@@ -235,7 +258,7 @@ const BulkImportPage = () => {
               backgroundColor: isDragging ? '#eff6ff' : 'var(--color-surface)',
             }}
           >
-            <input ref={fileRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={e => e.target.files[0] && handleFile(e.target.files[0])} />
+            <input ref={fileRef} type="file" accept=".csv" className="hidden" onChange={e => e.target.files[0] && handleFile(e.target.files[0])} />
             {isLoading ? (
               <>
                 <Loader2 size={32} className="animate-spin mb-3" style={{ color: 'var(--color-brand)' }} />
@@ -245,7 +268,7 @@ const BulkImportPage = () => {
               <>
                 <Upload size={32} className="mb-3" style={{ color: isDragging ? 'var(--color-brand)' : 'var(--color-text-muted)' }} />
                 <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>Drag and drop your CSV file here</p>
-                <p className="text-xs mt-1" style={{ color: 'var(--color-text-muted)' }}>or click to browse. CSV and XLSX accepted.</p>
+                <p className="text-xs mt-1" style={{ color: 'var(--color-text-muted)' }}>or click to browse. Only CSV files (.csv) are supported.</p>
               </>
             )}
           </div>

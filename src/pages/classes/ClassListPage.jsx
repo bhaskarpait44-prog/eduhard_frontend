@@ -367,6 +367,11 @@ const ClassListPage = () => {
     loadSections()
   }, [downloadClassId, toastError])
 
+  // Suggest next sequential order number when adding a new class
+  const nextOrderNumber = classes.length > 0
+    ? Math.max(...classes.map(c => Number(c.order_number) || 0)) + 1
+    : 1
+
   // Distinct available streams from classes
   const availableStreams = Array.from(
     new Set(classes.map(c => c.stream || 'regular'))
@@ -674,7 +679,14 @@ const ClassListPage = () => {
 
       {/* ── Create modal ──────────────────────────────────────────────── */}
       <Modal open={createModal} onClose={() => setCreateModal(false)} title="Add New Class">
-        <ClassForm onSubmit={handleCreate} onCancel={() => setCreateModal(false)} isSaving={isSaving} />
+        {createModal && (
+          <ClassForm
+            defaultValues={{ order_number: nextOrderNumber }}
+            onSubmit={handleCreate}
+            onCancel={() => setCreateModal(false)}
+            isSaving={isSaving}
+          />
+        )}
       </Modal>
 
       <Modal open={downloadModal} onClose={() => setDownloadModal(false)} title="Download Class Student PDF">

@@ -141,6 +141,8 @@ const UserListPage = () => {
         search,
         role: roleFilter,
         status: statusFilter,
+        sortBy,
+        sortOrder,
       })
 
       setUsers(response.data?.users || [])
@@ -173,7 +175,7 @@ const UserListPage = () => {
 
   useEffect(() => {
     load({ page: 1 })
-  }, [search, roleFilter, statusFilter, perPage])
+  }, [search, roleFilter, statusFilter, perPage, sortBy, sortOrder])
 
   useEffect(() => {
     const nextParams = new URLSearchParams()
@@ -395,12 +397,12 @@ const UserListPage = () => {
             Import Users
           </button>
           <button
-            onClick={() => navigate(roleFilter ? `${ROUTES.USER_NEW}?role=${roleFilter}` : ROUTES.USER_NEW)}
+            onClick={() => navigate(roleFilter === 'student' ? ROUTES.STUDENT_NEW : (roleFilter ? `${ROUTES.USER_NEW}?role=${roleFilter}` : ROUTES.USER_NEW))}
             className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white rounded-xl hover:opacity-90 transition-opacity"
             style={{ backgroundColor: 'var(--color-brand)' }}
           >
             <Plus size={15} />
-            Add New User
+            {roleFilter === 'student' ? 'Admit Student' : 'Add New User'}
           </button>
         </div>
       </div>
@@ -537,10 +539,10 @@ const UserListPage = () => {
                 </button>
               )}
               <button
-                onClick={() => navigate(roleFilter ? `${ROUTES.USER_NEW}?role=${roleFilter}` : ROUTES.USER_NEW)}
+                onClick={() => navigate(roleFilter === 'student' ? ROUTES.STUDENT_NEW : (roleFilter ? `${ROUTES.USER_NEW}?role=${roleFilter}` : ROUTES.USER_NEW))}
                 className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors border border-indigo-700"
               >
-                Create new user
+                {roleFilter === 'student' ? 'Admit Student' : 'Create new user'}
               </button>
             </div>
           </div>

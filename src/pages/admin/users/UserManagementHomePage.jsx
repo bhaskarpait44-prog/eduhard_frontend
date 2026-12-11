@@ -1,6 +1,6 @@
 import { 
   ArrowRight, ShieldCheck, GraduationCap, IndianRupee, 
-  BookOpen, Users, Phone, Heart, UserPlus, FileText, Activity
+  BookOpen, Users, Phone, Heart, UserPlus, FileText, Activity, UserCheck
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
@@ -57,6 +57,13 @@ const USER_GROUPS = [
     description: 'Parental access for ward tracking',
     accent: '#b45309',
     icon: Heart,
+  },
+  {
+    role: 'student',
+    title: 'Students',
+    description: 'Student portal accounts and results view',
+    accent: '#0284c7',
+    icon: UserCheck,
   },
 ]
 

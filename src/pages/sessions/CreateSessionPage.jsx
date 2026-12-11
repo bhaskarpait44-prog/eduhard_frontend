@@ -23,7 +23,7 @@ const DAYS = [
 ]
 
 const schema = z.object({
-  name      : z.string().min(1, 'Session name is required').max(100, 'Max 100 characters'),
+  name      : z.string().trim().min(1, 'Session name is required').max(100, 'Max 100 characters'),
   start_date: z.string().min(1, 'Start date is required'),
   end_date  : z.string().min(1, 'End date is required'),
   working_days: z.object({
@@ -34,6 +34,8 @@ const schema = z.object({
     friday    : z.boolean(),
     saturday  : z.boolean(),
     sunday    : z.boolean(),
+  }).refine(wd => Object.values(wd).some(Boolean), {
+    message: 'Select at least one working day',
   }),
 }).refine(d => new Date(d.end_date) > new Date(d.start_date), {
   message: 'End date must be after start date',
@@ -68,18 +70,19 @@ const CreateSessionPage = () => {
   })
 
   const onSubmit = async (data) => {
+    const trimmedName = data.name.trim()
     // Client-side duplicate check
     const isDuplicate = sessions.some(
-      s => s.name.toLowerCase() === data.name.toLowerCase()
+      s => s.name.trim().toLowerCase() === trimmedName.toLowerCase()
     )
     if (isDuplicate) {
       setError('name', { message: 'A session with this name already exists' })
       return
     }
 
-    const result = await createSession(data)
+    const result = await createSession({ ...data, name: trimmedName })
     if (result.success) {
-      toastSuccess(`Session "${data.name}" created successfully`)
+      toastSuccess(`Session "${trimmedName}" created successfully`)
       navigate(ROUTES.SESSIONS)
     } else {
       toastError(result.message || 'Failed to create session')
@@ -198,6 +201,9 @@ const CreateSessionPage = () => {
               <p className="text-xs mt-2" style={{ color: 'var(--color-text-muted)' }}>
                 These settings affect attendance calculation and holiday exclusion.
               </p>
+              {errors.working_days?.message && (
+                <p className="text-xs text-red-500 mt-1">{errors.working_days.message}</p>
+              )}
             </div>
           </div>
         </div>

@@ -459,7 +459,7 @@ const UserDetailPage = () => {
                     This user holds the **Admin** role. Admins automatically possess all permissions implicitly, so manual overrides are disabled.
                   </div>
                 ) : (
-                  <PermissionSelector selected={permissionDraft} onChange={setPermissionDraft} />
+                  <PermissionSelector selected={permissionDraft} onChange={setPermissionDraft} showTemplates />
                 )}
               </div>
             </div>

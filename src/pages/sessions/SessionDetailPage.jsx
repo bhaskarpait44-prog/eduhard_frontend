@@ -27,6 +27,12 @@ const STATUS_CONFIG = {
 }
 
 const DAYS = ['monday','tuesday','wednesday','thursday','friday','saturday','sunday']
+const parseCalendarDate = (value) => {
+  const str = String(value || '').slice(0, 10)
+  const [y, m, d] = str.split('-').map(Number)
+  if (!y || !m || !d) return null
+  return new Date(y, m - 1, d)
+}
 const HOLIDAY_TYPE_LABELS = {
   national : { label: 'National',  color: '#dc2626' },
   regional : { label: 'Regional',  color: '#d97706' },
@@ -67,20 +73,12 @@ const SessionDetailPage = () => {
         await fetchSession(id)
         // Only fetch stats after session is loaded to ensure UI consistency
         fetchSessionStats(id).catch(() => console.error('Failed to load session stats'))
-      } catch (err) {
+      } catch {
         toastError('Failed to load session')
       }
     }
     loadData()
   }, [id])
-
-  useEffect(() => {
-    if (session && activeTab === 'working_days') {
-      const wd = {}
-      DAYS.forEach(d => wd[d] = session[d] ?? session.working_days?.[d] ?? true)
-      setTempWD(wd)
-    }
-  }, [session, activeTab])
 
   const handleActivate = async () => {
     setConfirmOpen(false)
@@ -137,6 +135,10 @@ const SessionDetailPage = () => {
   }
 
   const handleSaveWD = async () => {
+    if (!DAYS.some(day => tempWD[day])) {
+      toastError('Select at least one working day')
+      return
+    }
     const result = await updateWorkingDays(id, tempWD)
     if (result.success) {
       toastSuccess(`Working days updated successfully.`)
@@ -214,7 +216,7 @@ const SessionDetailPage = () => {
               Delete
             </Button>
           )}
-          {(session.status === 'upcoming' || session.status === 'locked') && (
+          {(session.status === 'upcoming' || (session.status === 'locked' && !session.is_current)) && (
             <Button
               icon={Zap}
               onClick={() => setConfirmOpen(true)}
@@ -364,7 +366,17 @@ const SessionDetailPage = () => {
                       <Button size="sm" onClick={handleSaveWD} loading={isSaving}>Save Changes</Button>
                     </div>
                   ) : (
-                    <Button size="sm" variant="outline" icon={Plus} onClick={() => setIsEditingWD(true)}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      icon={Plus}
+                      onClick={() => {
+                        const wd = {}
+                        DAYS.forEach(d => { wd[d] = session[d] ?? session.working_days?.[d] ?? true })
+                        setTempWD(wd)
+                        setIsEditingWD(true)
+                      }}
+                    >
                       Edit Working Days
                     </Button>
                   )
@@ -447,9 +459,10 @@ const SessionDetailPage = () => {
                     .sort((a, b) => new Date(a.holiday_date) - new Date(b.holiday_date))
                     .map((holiday, i) => {
                       const typeCfg = HOLIDAY_TYPE_LABELS[holiday.type] || { label: holiday.type, color: '#64748b' }
+                      const holDateObj = parseCalendarDate(holiday.holiday_date)
                       return (
                         <div
-                          key={i}
+                          key={holiday.id || i}
                           className="group flex items-center gap-4 p-3 rounded-xl"
                           style={{
                             backgroundColor : 'var(--color-surface-raised)',
@@ -462,10 +475,10 @@ const SessionDetailPage = () => {
                             style={{ backgroundColor: typeCfg.color }}
                           >
                             <span className="text-xs font-bold leading-none">
-                              {new Date(holiday.holiday_date).toLocaleString('default', { month: 'short' })}
+                              {holDateObj ? holDateObj.toLocaleString('default', { month: 'short' }) : '—'}
                             </span>
                             <span className="text-lg font-bold leading-none">
-                              {new Date(holiday.holiday_date).getDate()}
+                              {holDateObj ? holDateObj.getDate() : '—'}
                             </span>
                           </div>
 
@@ -545,6 +558,8 @@ const SessionDetailPage = () => {
         onClose={() => setHolidayModal(false)}
         sessionId={id}
         existingHolidays={holidays}
+        sessionStart={session.start_date}
+        sessionEnd={session.end_date}
       />
 
       {/* ── Confirm delete holiday dialog ─────────────────────────────── */}
@@ -577,7 +592,7 @@ const SessionDetailPage = () => {
         onClose={() => setDeleteOpen(false)}
         onConfirm={handleDeleteSession}
         title="Delete Session?"
-        description={`This will permanently delete "${session.name}". All associated data including enrollments, attendance, and results will be lost. This action cannot be undone.`}
+        description={`Delete "${session.name}"? Only empty sessions without enrollments, attendance, or exams can be deleted. If records exist, archive the session instead after closing it.`}
         confirmLabel="Yes, Delete Session"
         variant="danger"
         loading={isSaving}

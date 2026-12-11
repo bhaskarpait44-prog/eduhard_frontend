@@ -11,6 +11,7 @@ import useToast from '@/hooks/useToast'
 import useSessionStore from '@/store/sessionStore'
 import SectionForm from '@/components/classes/SectionForm'
 import SubjectForm from '@/components/classes/SubjectForm'
+import ClassForm   from '@/components/classes/ClassForm'
 import Modal from '@/components/ui/Modal'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 
@@ -301,6 +302,7 @@ const ClassDetailPage=()=>{
   const {id}=useParams()
   const navigate=useNavigate()
   const [tab,setTab]=useState('sections')
+  const [classEditOpen,setClassEditOpen]=useState(false)
   const [sectionAddOpen,setSectionAddOpen]=useState(false)
   const [subjectAddOpen,setSubjectAddOpen]=useState(false)
   const [enrolledStudents,setEnrolledStudents]=useState([])
@@ -311,7 +313,7 @@ const ClassDetailPage=()=>{
   const [totalStudents,setTotalStudents]=useState(0)
   const [selectedSectionFilter, setSelectedSectionFilter] = useState('')
   const [downloadFormat, setDownloadFormat] = useState('table') // 'table' | 'cards'
-  const {selectedClass,sections,isLoading,isSaving,fetchClassById,createSection,updateSection,deleteSection,toggleSectionStatus}=useClasses()
+  const {selectedClass,sections,isLoading,isSaving,fetchClassById,updateClass,createSection,updateSection,deleteSection,toggleSectionStatus}=useClasses()
   const {subjects,fetchSubjects,createSubject,updateSubject,deleteSubject,reorderSubjects}=useSubjects()
   const { toastError, toastSuccess } = useToast()
   const { currentSession } = useSessionStore()
@@ -361,8 +363,17 @@ const ClassDetailPage=()=>{
   )
 
   const cls=selectedClass
+  const totalCapacity = sections.reduce((sum, sec) => sum + (Number(sec.capacity) || 0), 0)
+  const assignedTeacherCount = sections.filter(sec => Boolean(sec.class_teacher_id)).length
   const openSectionCreate=()=>{setTab('sections');setSectionAddOpen(true)}
   const openSubjectCreate=()=>{setTab('subjects');setSubjectAddOpen(true)}
+  const handleEditClass = async (data) => {
+    const res = await updateClass(cls.id, data)
+    if (res.success) {
+      setClassEditOpen(false)
+      fetchClassById(cls.id, { silent: true }).catch(() => {})
+    }
+  }
   const handleDownloadStudentsPdf = async () => {
     if (!currentSession?.id) {
       toastError('Please select an active session before downloading the PDF.')
@@ -410,11 +421,19 @@ const ClassDetailPage=()=>{
           <div className="flex flex-wrap gap-3 mt-2">
             {(cls.min_age||cls.max_age)&&<span className="text-xs text-gray-500 dark:text-gray-400">Age: {cls.min_age&&cls.max_age?`${cls.min_age}–${cls.max_age} yrs`:cls.min_age?`${cls.min_age}+ yrs`:`Up to ${cls.max_age} yrs`}</span>}
             <span className="text-xs text-gray-400 dark:text-gray-500">Order #{cls.order_number}</span>
+            <span className="text-xs text-gray-500 dark:text-gray-400">{sections.length} section{sections.length!==1?'s':''} · {totalCapacity} seats</span>
+            {sections.length>0&&<span className="text-xs text-gray-500 dark:text-gray-400">{assignedTeacherCount}/{sections.length} teachers assigned</span>}
             {cls.student_count>0&&<span className="text-xs text-gray-500 dark:text-gray-400">{cls.student_count} enrolled student{cls.student_count!==1?'s':''}</span>}
           </div>
           {cls.description&&<p className="mt-2 text-sm text-gray-500 dark:text-gray-400 max-w-xl">{cls.description}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
+          <button
+            onClick={()=>setClassEditOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+          >
+            <Pencil size={14}/>Edit Class
+          </button>
           <button
             onClick={openSectionCreate}
             className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-indigo-600 dark:bg-indigo-500 rounded-lg hover:bg-indigo-700 transition-colors"
@@ -505,6 +524,18 @@ const ClassDetailPage=()=>{
           )}
         </div>
       </div>
+
+      <Modal open={classEditOpen} onClose={() => setClassEditOpen(false)} title="Edit Class">
+        {classEditOpen && (
+          <ClassForm
+            defaultValues={cls}
+            onSubmit={handleEditClass}
+            onCancel={() => setClassEditOpen(false)}
+            isSaving={isSaving}
+            isEdit
+          />
+        )}
+      </Modal>
     </div>
   )
 }

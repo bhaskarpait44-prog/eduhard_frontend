@@ -2,6 +2,20 @@
 import { create } from 'zustand'
 import * as api from '@/api/sessionsApi'
 
+const mergeSessionState = (state, id, updated, { clearCurrentIfInactive = false } = {}) => {
+  const numId = Number(id)
+  return {
+    isSaving: false,
+    sessions: state.sessions.map(sess => (sess.id === numId ? { ...sess, ...updated } : sess)),
+    selectedSession: state.selectedSession?.id === numId
+      ? { ...state.selectedSession, ...updated }
+      : state.selectedSession,
+    currentSession: state.currentSession?.id === numId
+      ? (clearCurrentIfInactive && !updated.is_current ? null : { ...state.currentSession, ...updated })
+      : state.currentSession,
+  }
+}
+
 const useSessionStore = create((set, get) => ({
   sessions       : [],
   pagination     : { total: 0, page: 1, limit: 20, totalPages: 0 },
@@ -114,13 +128,7 @@ const useSessionStore = create((set, get) => ({
     try {
       const res = await api.updateSession(id, data)
       const updated = res.data
-      
-      set(s => ({
-        isSaving: false,
-        sessions: s.sessions.map(sess => sess.id === Number(id) ? updated : sess),
-        selectedSession: s.selectedSession?.id === Number(id) ? updated : s.selectedSession,
-        currentSession : s.currentSession?.id === Number(id) ? updated : s.currentSession,
-      }))
+      set(s => mergeSessionState(s, id, updated))
       return { success: true, data: updated }
     } catch (err) {
       set({ isSaving: false })
@@ -134,19 +142,19 @@ const useSessionStore = create((set, get) => ({
     try {
       const res = await api.activateSession(id)
       const activated = res.data
-      // Update in list + set as current
+      // Update in list + set as current (preserve selectedSession.holidays)
       set(s => ({
         isSaving       : false,
         currentSession : activated,
         sessions       : s.sessions.map(sess => {
-          if (sess.id === Number(id)) return activated
+          if (sess.id === Number(id)) return { ...sess, ...activated }
           if (sess.is_current && sess.status === 'active') {
             return { ...sess, is_current: false, status: 'closed' }
           }
           return sess
         }),
         selectedSession: s.selectedSession?.id === Number(id)
-          ? activated
+          ? { ...s.selectedSession, ...activated }
           : s.selectedSession,
       }))
       return { success: true }
@@ -162,12 +170,7 @@ const useSessionStore = create((set, get) => ({
     try {
       const res = await api.lockSession(id)
       const locked = res.data
-      set(s => ({
-        isSaving       : false,
-        sessions       : s.sessions.map(sess => (sess.id === Number(id) ? locked : sess)),
-        selectedSession: s.selectedSession?.id === Number(id) ? locked : s.selectedSession,
-        currentSession : s.currentSession?.id === Number(id) ? locked : s.currentSession,
-      }))
+      set(s => mergeSessionState(s, id, locked))
       return { success: true }
     } catch (err) {
       set({ isSaving: false })
@@ -181,12 +184,7 @@ const useSessionStore = create((set, get) => ({
     try {
       const res = await api.unlockSession(id)
       const unlocked = res.data
-      set(s => ({
-        isSaving       : false,
-        sessions       : s.sessions.map(sess => (sess.id === Number(id) ? unlocked : sess)),
-        selectedSession: s.selectedSession?.id === Number(id) ? unlocked : s.selectedSession,
-        currentSession : s.currentSession?.id === Number(id) ? unlocked : s.currentSession,
-      }))
+      set(s => mergeSessionState(s, id, unlocked))
       return { success: true, data: unlocked }
     } catch (err) {
       set({ isSaving: false })
@@ -200,14 +198,7 @@ const useSessionStore = create((set, get) => ({
     try {
       const res = await api.archiveSession(id)
       const updated = res.data
-      set(s => ({
-        isSaving       : false,
-        sessions       : s.sessions.map(sess => (sess.id === Number(id) ? updated : sess)),
-        selectedSession: s.selectedSession?.id === Number(id) ? updated : s.selectedSession,
-        currentSession : s.currentSession?.id === Number(id) 
-          ? (updated.is_current ? updated : null) 
-          : s.currentSession,
-      }))
+      set(s => mergeSessionState(s, id, updated, { clearCurrentIfInactive: true }))
       return { success: true, data: updated }
     } catch (err) {
       set({ isSaving: false })
@@ -272,12 +263,7 @@ const useSessionStore = create((set, get) => ({
     try {
       const res = await api.updateWorkingDays(sessionId, workingDays)
       const updated = res.data
-      set(s => ({
-        isSaving       : false,
-        sessions       : s.sessions.map(sess => (sess.id === Number(sessionId) ? updated : sess)),
-        selectedSession: s.selectedSession?.id === Number(sessionId) ? updated : s.selectedSession,
-        currentSession : s.currentSession?.id === Number(sessionId) ? updated : s.currentSession,
-      }))
+      set(s => mergeSessionState(s, sessionId, updated))
       return { success: true, data: updated }
     } catch (err) {
       set({ isSaving: false })

@@ -49,6 +49,10 @@ api.interceptors.response.use(
     const message         = error.response?.data?.message || error.message
     const errors          = error.response?.data?.errors  || []
 
+    if (status === 403 && error.response?.data?.force_password_change) {
+      useAuthStore.getState().setForcePasswordChange(true)
+    }
+
     // ── 401 handling ──────────────────────────────────────────────────────
     if (status === 401 && !originalRequest._retry) {
       const refreshTkn = useAuthStore.getState().refreshToken

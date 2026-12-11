@@ -1,11 +1,27 @@
 // src/components/admin/PermissionSelector.jsx
-import { useState } from 'react'
-import { ChevronDown, ChevronRight, CheckSquare, Square, Info } from 'lucide-react'
-import { PERMISSION_CATEGORIES, PERMISSION_TEMPLATES } from '@/utils/permissions'
+import { useEffect, useState } from 'react'
+import { ChevronDown, ChevronRight, CheckSquare, Square } from 'lucide-react'
+import { PERMISSION_CATEGORIES } from '@/utils/permissions'
+import { getPermissionTemplates } from '@/api/userManagementApi'
 
-const PermissionSelector = ({ selected = [], onChange }) => {
+const PermissionSelector = ({ selected = [], onChange, showTemplates = false }) => {
   const [expanded, setExpanded] = useState(['fees']) // fees open by default
   const [hoveredPerm, setHoveredPerm] = useState(null)
+  const [templates, setTemplates] = useState([])
+  const [selectedTemplateId, setSelectedTemplateId] = useState('')
+
+  useEffect(() => {
+    if (!showTemplates) return
+    let active = true
+    getPermissionTemplates()
+      .then((res) => {
+        if (active && Array.isArray(res?.data)) {
+          setTemplates(res.data)
+        }
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [showTemplates])
 
   const toggle = (name) => {
     onChange(selected.includes(name)
@@ -21,9 +37,12 @@ const PermissionSelector = ({ selected = [], onChange }) => {
     onChange(allOn ? others : [...new Set([...others, ...names])])
   }
 
-  const applyTemplate = (templateKey) => {
-    const tmpl = PERMISSION_TEMPLATES[templateKey]
-    if (tmpl) onChange(tmpl.permissions)
+  const handleApplyTemplate = (tmplId) => {
+    setSelectedTemplateId(tmplId)
+    const tmpl = templates.find((t) => String(t.id) === String(tmplId))
+    if (tmpl) {
+      onChange(Array.isArray(tmpl.permission_names) ? tmpl.permission_names : [])
+    }
   }
 
   const selectedCount = selected.length
@@ -31,6 +50,31 @@ const PermissionSelector = ({ selected = [], onChange }) => {
 
   return (
     <div className="space-y-4">
+      {showTemplates && templates.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b" style={{ borderColor: 'var(--color-border)' }}>
+          <span className="text-xs font-semibold" style={{ color: 'var(--color-text-secondary)' }}>
+            Apply Permission Template
+          </span>
+          <select
+            value={selectedTemplateId}
+            onChange={(e) => handleApplyTemplate(e.target.value)}
+            className="px-3 py-1.5 rounded-lg text-xs border outline-none"
+            style={{
+              backgroundColor: 'var(--color-surface)',
+              borderColor: 'var(--color-border)',
+              color: 'var(--color-text-primary)',
+            }}
+          >
+            <option value="">Choose a template…</option>
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} ({Array.isArray(t.permission_names) ? t.permission_names.length : 0} perms)
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* Count */}
       <div className="flex items-center justify-between text-xs" style={{ color:'var(--color-text-muted)' }}>
         <span>{selectedCount} of {totalCount} permissions selected</span>

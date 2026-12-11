@@ -16,10 +16,22 @@ const PermissionTemplatesPage = () => {
   const [isLoading, setIsLoading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
 
+  const TARGET_ROLES = [
+    { value: 'custom', label: 'All / Custom' },
+    { value: 'teacher', label: 'Teacher' },
+    { value: 'accountant', label: 'Accountant' },
+    { value: 'receptionist', label: 'Receptionist' },
+    { value: 'librarian', label: 'Librarian' },
+    { value: 'staff', label: 'Support Staff' },
+    { value: 'student', label: 'Student' },
+    { value: 'parent', label: 'Parent' },
+    { value: 'admin', label: 'Admin' },
+  ]
+
   // Form State
   const [editingTemplate, setEditingTemplate] = useState(null)
   const [formName, setFormName] = useState('')
-  const [formDesc, setFormDesc] = useState('')
+  const [formTargetRole, setFormTargetRole] = useState('custom')
   const [formPermissions, setFormPermissions] = useState([])
 
   const loadTemplates = async () => {
@@ -41,14 +53,14 @@ const PermissionTemplatesPage = () => {
   const startCreate = () => {
     setEditingTemplate({ id: 'new' })
     setFormName('')
-    setFormDesc('')
+    setFormTargetRole('custom')
     setFormPermissions([])
   }
 
   const startEdit = (template) => {
     setEditingTemplate(template)
     setFormName(template.name || '')
-    setFormDesc(template.description || '')
+    setFormTargetRole(template.target_role || 'custom')
     setFormPermissions(template.permission_names || [])
   }
 
@@ -63,8 +75,8 @@ const PermissionTemplatesPage = () => {
     try {
       const payload = {
         name: formName.trim(),
-        description: formDesc.trim(),
-        permissions: formPermissions,
+        target_role: formTargetRole || 'custom',
+        permission_names: formPermissions,
       }
 
       if (editingTemplate.id === 'new') {
@@ -152,7 +164,9 @@ const PermissionTemplatesPage = () => {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <h3 className="font-bold text-gray-900 dark:text-gray-100 text-sm">{tmpl.name}</h3>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 line-clamp-2">{tmpl.description || 'No description provided'}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 capitalize">
+                        Role: {tmpl.target_role === 'custom' ? 'All / Custom' : (tmpl.target_role || 'Custom')}
+                      </p>
                       <span className="inline-block mt-3 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/50">
                         {tmpl.permission_names?.length || 0} permissions
                       </span>
@@ -224,13 +238,16 @@ const PermissionTemplatesPage = () => {
                     />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">Description</label>
-                    <textarea
-                      value={formDesc}
-                      onChange={e => setFormDesc(e.target.value)}
-                      placeholder="Describe what permissions this template covers"
-                      className="w-full px-4 py-3 rounded-xl text-sm border border-gray-200 dark:border-gray-700 outline-none focus:border-indigo-400 dark:focus:border-indigo-500 focus:bg-white dark:focus:bg-gray-900 focus:ring-4 focus:ring-indigo-50 dark:focus:ring-indigo-950/40 bg-gray-50/50 dark:bg-gray-900/50 text-gray-900 dark:text-gray-100 placeholder:text-gray-400/60 dark:placeholder:text-gray-500 min-h-20 resize-none"
-                    />
+                    <label className="text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">Target Role</label>
+                    <select
+                      value={formTargetRole}
+                      onChange={e => setFormTargetRole(e.target.value)}
+                      className="w-full px-4 py-3 rounded-xl text-sm border border-gray-200 dark:border-gray-700 outline-none focus:border-indigo-400 dark:focus:border-indigo-500 focus:bg-white dark:focus:bg-gray-900 focus:ring-4 focus:ring-indigo-50 dark:focus:ring-indigo-950/40 bg-gray-50/50 dark:bg-gray-900/50 text-gray-900 dark:text-gray-100"
+                    >
+                      {TARGET_ROLES.map(r => (
+                        <option key={r.value} value={r.value}>{r.label}</option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 

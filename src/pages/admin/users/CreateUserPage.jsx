@@ -18,7 +18,7 @@ import Modal from '@/components/ui/Modal'
 import Input from '@/components/ui/Input'
 import { createUserSchema } from '@/utils/validations'
 
-const ROLES = ['admin', 'teacher', 'accountant', 'student', 'librarian', 'staff', 'receptionist', 'parent']
+const ROLES = ['admin', 'teacher', 'accountant', 'librarian', 'staff', 'receptionist', 'parent']
 
 const Field = ({ label, error, children, required, hint, icon: Icon }) => (
   <div className="flex flex-col gap-1.5">
@@ -124,7 +124,7 @@ const CreateUserPage = () => {
   const roleDefaults = useMemo(() => getDefaultPermissionsForRole(role), [role])
 
   const handleRoleChange = (nextRole) => {
-    setValue('role', nextRole)
+    setValue('role', nextRole, { shouldValidate: true, shouldDirty: true })
     setPermissions(getDefaultPermissionsForRole(nextRole))
   }
 
@@ -202,7 +202,13 @@ const CreateUserPage = () => {
                 <Field label="Phone Number" error={errors.phone?.message} icon={Phone}>
                   <input {...register('phone')} placeholder="+91 98765 43210" className={inputClassName(!!errors.phone)} />
                 </Field>
-                <Field label="Assign Role" required error={errors.role?.message} icon={Shield}>
+                <Field
+                  label="Assign Role"
+                  required
+                  error={errors.role?.message}
+                  hint="To add a student, use the Admission module"
+                  icon={Shield}
+                >
                   <select 
                     {...register('role')} 
                     className={inputClassName(!!errors.role)} 
@@ -250,7 +256,7 @@ const CreateUserPage = () => {
               >
                 <div className="space-y-6">
                   <div className="p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-100/50 dark:border-indigo-900/40">
-                    <PermissionSelector selected={permissions} onChange={setPermissions} />
+                    <PermissionSelector selected={permissions} onChange={setPermissions} showTemplates />
                     <div className="mt-4 pt-4 border-t border-indigo-100/30 dark:border-indigo-900/40 flex items-center justify-between">
                       <p className="text-[11px] font-bold text-indigo-400 dark:text-indigo-300 uppercase tracking-wider">
                         {permissions.length} Permissions active
@@ -285,8 +291,8 @@ const CreateUserPage = () => {
                 </div>
 
                 {!autoPassword && (
-                  <Field label="Set Password" hint="Minimum 8 characters" icon={KeyRound}>
-                    <input {...register('password')} type="password" placeholder="••••••••" className={inputClassName(false)} />
+                  <Field label="Set Password" error={errors.password?.message} hint="Minimum 8 characters" icon={KeyRound}>
+                    <input {...register('password')} type="password" placeholder="••••••••" className={inputClassName(!!errors.password)} />
                   </Field>
                 )}
 
@@ -353,7 +359,10 @@ const CreateUserPage = () => {
             <Button variant="secondary" className="flex-1" onClick={() => setCreatedAccount(null)}>
               Add Another
             </Button>
-            <Button className="flex-1" onClick={() => navigate(initialRole ? `${ROUTES.USER_MANAGE}?role=${initialRole}` : ROUTES.USERS)}>
+            <Button
+              className="flex-1"
+              onClick={() => navigate(createdAccount?.role ? `${ROUTES.USER_MANAGE}?role=${createdAccount.role}` : ROUTES.USERS)}
+            >
               View All Users
             </Button>
           </div>

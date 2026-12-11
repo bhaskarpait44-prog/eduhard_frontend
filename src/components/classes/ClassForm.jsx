@@ -3,8 +3,8 @@ import { useState, useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { AlertCircle, Loader2 } from 'lucide-react'
-import { getStreams, createStream } from '@/api/streamApi'
+import { AlertCircle, Loader2, Trash2 } from 'lucide-react'
+import { getStreams, createStream, deleteStream } from '@/api/streamApi'
 
 const Field = ({ label, error, children, required, hint }) => (
   <div className="flex flex-col gap-1.5">
@@ -42,21 +42,23 @@ const ClassForm = ({
   isEdit   = false,
 }) => {
   const [streams, setStreams] = useState([])
-  const [isLoadingStreams, setIsLoadingStreams] = useState(false)
   const [isAddingStreamInline, setIsAddingStreamInline] = useState(false)
+  const [isManagingStreams, setIsManagingStreams] = useState(false)
   const [newInlineStreamName, setNewInlineStreamName] = useState('')
   const [isSavingInlineStream, setIsSavingInlineStream] = useState(false)
+  const [deletingStreamId, setDeletingStreamId] = useState(null)
+  const [streamError, setStreamError] = useState('')
 
   useEffect(() => {
-    setIsLoadingStreams(true)
+    let active = true
     getStreams()
       .then((res) => {
-        if (res && Array.isArray(res.data)) {
+        if (active && res && Array.isArray(res.data)) {
           setStreams(res.data)
         }
       })
       .catch((err) => console.error('Failed to fetch streams:', err))
-      .finally(() => setIsLoadingStreams(false))
+    return () => { active = false }
   }, [])
 
   const streamOptions = streams.length > 0
@@ -68,14 +70,28 @@ const ClassForm = ({
         { value: 'science', label: 'Science' },
       ]
 
+  const optionalIntRange = (min, max, label) => z.preprocess(
+    (value) => {
+      if (value === '' || value === null || value === undefined) return undefined
+      return Number(value)
+    },
+    z
+      .number({ invalid_type_error: `${label} must be a valid number` })
+      .int(`${label} must be a whole number`)
+      .min(min, `${label} must be at least ${min}`)
+      .max(max, `${label} cannot exceed ${max}`)
+      .optional()
+      .nullable()
+  )
+
   const schema = z
     .object({
       name         : z.string().min(1, 'Class name is required').max(100),
       display_name : z.string().max(100).optional().nullable().or(z.literal('')),
       order_number : z.coerce.number().int().min(1, 'Order number required'),
       stream       : z.string().max(50).optional().or(z.literal('')),
-      min_age      : z.coerce.number().int().min(1).max(25).optional().nullable().or(z.literal('')),
-      max_age      : z.coerce.number().int().min(1).max(30).optional().nullable().or(z.literal('')),
+      min_age      : optionalIntRange(1, 25, 'Min age'),
+      max_age      : optionalIntRange(1, 30, 'Max age'),
       description  : z.string().max(1000).optional().nullable(),
       reason       : isEdit
         ? z.string().min(10, 'Reason must be at least 10 characters').max(500)
@@ -90,23 +106,30 @@ const ClassForm = ({
     register,
     handleSubmit,
     setValue,
+    watch,
     formState: { errors },
   } = useForm({
     resolver     : zodResolver(schema),
     defaultValues: {
-      name        : '',
-      order_number: '',
-      min_age     : '',
-      max_age     : '',
-      description : '',
-      reason      : '',
       ...defaultValues,
+      name        : defaultValues.name ?? '',
+      display_name: defaultValues.display_name ?? '',
+      order_number: defaultValues.order_number ?? '',
       stream      : defaultValues.stream || 'regular',
+      min_age     : defaultValues.min_age ?? '',
+      max_age     : defaultValues.max_age ?? '',
+      description : defaultValues.description ?? '',
+      reason      : defaultValues.reason ?? '',
     },
   })
 
+  const currentStream = watch('stream')
+  const customStreams = streams.filter(s => s.name?.toLowerCase() !== 'regular')
+
   const handleAddNewStreamInline = () => {
     setNewInlineStreamName('')
+    setStreamError('')
+    setIsManagingStreams(false)
     setIsAddingStreamInline(true)
   }
 
@@ -114,6 +137,7 @@ const ClassForm = ({
     const trimmed = newInlineStreamName.trim()
     if (!trimmed) return
     setIsSavingInlineStream(true)
+    setStreamError('')
     try {
       await createStream({ name: trimmed })
       const freshStreams = await getStreams()
@@ -124,9 +148,28 @@ const ClassForm = ({
       setIsAddingStreamInline(false)
       setNewInlineStreamName('')
     } catch (err) {
-      alert(err.message || 'Failed to create stream.')
+      setStreamError(err.message || 'Failed to create stream.')
     } finally {
       setIsSavingInlineStream(false)
+    }
+  }
+
+  const handleDeleteStreamInline = async (streamItem) => {
+    setDeletingStreamId(streamItem.id)
+    setStreamError('')
+    try {
+      await deleteStream(streamItem.id)
+      const freshStreams = await getStreams()
+      if (freshStreams && Array.isArray(freshStreams.data)) {
+        setStreams(freshStreams.data)
+      }
+      if ((currentStream || '').toLowerCase() === streamItem.name?.toLowerCase()) {
+        setValue('stream', 'regular')
+      }
+    } catch (err) {
+      setStreamError(err.message || 'Failed to delete stream.')
+    } finally {
+      setDeletingStreamId(null)
     }
   }
 
@@ -134,10 +177,11 @@ const ClassForm = ({
     // Normalize empty optional fields before sending to the API.
     const clean = {
       ...data,
+      display_name: data.display_name?.trim() || null,
       stream      : data.stream || 'regular',
       min_age     : data.min_age || null,
       max_age     : data.max_age || null,
-      description : data.description || null,
+      description : data.description?.trim() || null,
     }
     onSubmit(clean)
   }
@@ -215,7 +259,54 @@ const ClassForm = ({
             >
               + Add New
             </button>
+            {customStreams.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStreamError('')
+                  setIsAddingStreamInline(false)
+                  setIsManagingStreams(v => !v)
+                }}
+                className="px-3 py-2.5 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-xs font-medium text-gray-600 dark:text-gray-300 shrink-0 transition-colors"
+                style={{ height: '42px', display: 'flex', alignItems: 'center' }}
+              >
+                {isManagingStreams ? 'Done' : 'Manage'}
+              </button>
+            )}
           </div>
+
+          {streamError && (
+            <p className="flex items-center gap-1 text-xs text-red-600 dark:text-red-400">
+              <AlertCircle size={11} /> {streamError}
+            </p>
+          )}
+
+          {isManagingStreams && customStreams.length > 0 && (
+            <div className="p-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 space-y-2">
+              <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                Custom Streams (unused streams can be removed)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {customStreams.map((s) => (
+                  <span
+                    key={s.id}
+                    className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full text-xs font-medium bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200"
+                  >
+                    {s.name.charAt(0).toUpperCase() + s.name.slice(1)}
+                    <button
+                      type="button"
+                      disabled={deletingStreamId === s.id}
+                      onClick={() => handleDeleteStreamInline(s)}
+                      title={`Delete ${s.name}`}
+                      className="p-0.5 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors disabled:opacity-50"
+                    >
+                      {deletingStreamId === s.id ? <Loader2 className="animate-spin" size={11} /> : <Trash2 size={11} />}
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           {isAddingStreamInline && (
             <div 
@@ -247,7 +338,7 @@ const ClassForm = ({
                   type="button"
                   disabled={isSavingInlineStream || !newInlineStreamName.trim()}
                   onClick={handleCreateStreamInline}
-                  className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-755 transition-colors disabled:opacity-50 flex items-center gap-1"
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center gap-1"
                 >
                   {isSavingInlineStream && (
                     <Loader2 className="animate-spin" size={10} />

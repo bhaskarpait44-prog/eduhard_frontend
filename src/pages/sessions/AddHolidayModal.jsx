@@ -14,7 +14,7 @@ import { formatDate } from '@/utils/helpers'
 const schema = z.object({
   holiday_date : z.string().min(1, 'Start Date is required'),
   end_date     : z.string().optional().or(z.literal('')),
-  name         : z.string().min(1, 'Holiday name is required').max(150),
+  name         : z.string().trim().min(1, 'Holiday name is required').max(150),
   type         : z.enum(['national', 'regional', 'school'], {
     required_error: 'Please select a type',
   }),
@@ -28,7 +28,9 @@ const schema = z.object({
   path: ["end_date"],
 });
 
-const AddHolidayModal = ({ open, onClose, sessionId, existingHolidays = [] }) => {
+const AddHolidayModal = ({ open, onClose, sessionId, existingHolidays = [], sessionStart, sessionEnd }) => {
+  const minDate = sessionStart ? String(sessionStart).slice(0, 10) : undefined
+  const maxDate = sessionEnd ? String(sessionEnd).slice(0, 10) : undefined
   const { toastSuccess, toastError } = useToast()
   const { addHoliday, isSaving } = useSessionStore()
 
@@ -70,13 +72,15 @@ const AddHolidayModal = ({ open, onClose, sessionId, existingHolidays = [] }) =>
   }, [open])
 
   const onSubmit = async (data) => {
+    const trimmedName = data.name.trim()
     const payload = {
       ...data,
+      name: trimmedName,
       end_date: data.end_date || undefined
     }
     const result = await addHoliday(sessionId, payload)
     if (result.success) {
-      toastSuccess(`Holiday "${data.name}" added`)
+      toastSuccess(`Holiday "${trimmedName}" added`)
       onClose()
     } else {
       toastError(result.message || 'Failed to add holiday')
@@ -111,6 +115,8 @@ const AddHolidayModal = ({ open, onClose, sessionId, existingHolidays = [] }) =>
           <Input
             label="Start Date"
             type="date"
+            min={minDate}
+            max={maxDate}
             error={errors.holiday_date?.message}
             required
             {...register('holiday_date')}
@@ -118,6 +124,8 @@ const AddHolidayModal = ({ open, onClose, sessionId, existingHolidays = [] }) =>
           <Input
             label="End Date (Optional)"
             type="date"
+            min={selectedDate || minDate}
+            max={maxDate}
             error={errors.end_date?.message}
             {...register('end_date')}
           />

@@ -12,7 +12,7 @@ import { cn } from '@/utils/helpers'
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 
 const schema = z.object({
-  name: z.string().min(1, 'Session name is required').max(100, 'Max 100 characters'),
+  name: z.string().trim().min(1, 'Session name is required').max(100, 'Max 100 characters'),
   start_date: z.string().min(1, 'Start date is required'),
   end_date: z.string().min(1, 'End date is required'),
   monday: z.boolean().default(true),
@@ -25,12 +25,15 @@ const schema = z.object({
 }).refine((data) => new Date(data.end_date) > new Date(data.start_date), {
   message: 'End date must be after start date',
   path: ['end_date'],
+}).refine((data) => DAYS.some((day) => data[day]), {
+  message: 'Select at least one working day',
+  path: ['monday'],
 })
 
 export default function EditSessionModal({ open, onClose, session }) {
   const { updateSession, isSaving } = useSessionStore()
   const { toastSuccess, toastError } = useToast()
-  const { register, handleSubmit, reset, control, formState: { errors } } = useForm({
+  const { register, handleSubmit, reset, watch, control, formState: { errors } } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
       name: '',
@@ -76,7 +79,9 @@ export default function EditSessionModal({ open, onClose, session }) {
     }
 
     const payload = {
-      ...data,
+      name: data.name.trim(),
+      start_date: data.start_date,
+      end_date: data.end_date,
       working_days
     }
 
@@ -111,6 +116,7 @@ export default function EditSessionModal({ open, onClose, session }) {
             <Input
               type="date"
               label="End Date"
+              min={watch('start_date') || undefined}
               error={errors.end_date?.message}
               required
               {...register('end_date')}
@@ -155,6 +161,9 @@ export default function EditSessionModal({ open, onClose, session }) {
               />
             ))}
           </div>
+          {errors.monday?.message && (
+            <p className="text-xs text-red-500">{errors.monday.message}</p>
+          )}
         </div>
 
         <div className="flex justify-end gap-3 pt-6 border-t" style={{ borderColor: 'var(--color-border)' }}>

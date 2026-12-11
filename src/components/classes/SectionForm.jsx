@@ -27,9 +27,19 @@ const SectionForm = ({
   const [teachers, setTeachers] = useState([])
   const [loadingTeachers, setLoadingTeachers] = useState(false)
 
+  const enrolledCount = Number(defaultValues.enrolled_count || 0)
+  const minCapacity = isEdit && enrolledCount > 0 ? enrolledCount : 1
+
   const schema = z.object({
     name            : z.string().min(1, 'Section name is required').max(10),
-    capacity        : z.coerce.number().int().min(1, 'Minimum capacity is 1').max(1000, 'Maximum capacity is 1000'),
+    capacity        : z.coerce.number().int()
+      .min(
+        minCapacity,
+        isEdit && enrolledCount > 0
+          ? `${enrolledCount} student${enrolledCount === 1 ? ' is' : 's are'} already enrolled; capacity cannot be less than ${enrolledCount}`
+          : 'Minimum capacity is 1'
+      )
+      .max(1000, 'Maximum capacity is 1000'),
     class_teacher_id: z.string().optional().nullable().or(z.literal('')),
     is_active       : z.boolean().optional(),
   })
@@ -101,7 +111,7 @@ const SectionForm = ({
         <input
           {...register('capacity')}
           type="number"
-          min="1"
+          min={minCapacity}
           max="1000"
           placeholder="40"
           className={inputCls(!!errors.capacity)}
@@ -112,7 +122,9 @@ const SectionForm = ({
           </p>
         ) : (
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Maximum number of students allowed in this section
+            {isEdit && enrolledCount > 0
+              ? `${enrolledCount} active enrolled student${enrolledCount === 1 ? '' : 's'} — capacity must be at least ${enrolledCount}`
+              : 'Maximum number of students allowed in this section'}
           </p>
         )}
       </div>

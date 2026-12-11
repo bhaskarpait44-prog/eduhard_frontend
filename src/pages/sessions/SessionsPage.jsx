@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Plus, Search, CalendarDays, Eye, Zap,
-  ChevronRight, ChevronLeft, Filter, Trash2, Lock, Unlock
+  ChevronRight, ChevronLeft, Filter, Trash2, Lock, Unlock, Archive
 } from 'lucide-react'
 import useSessionStore from '@/store/sessionStore'
 import useToast from '@/hooks/useToast'
@@ -33,7 +33,7 @@ const SessionsPage = () => {
   usePageTitle('Academic Sessions')
   const navigate = useNavigate()
   const { toastSuccess, toastError } = useToast()
-  const { sessions, pagination, isLoading, isSaving, fetchSessions, activateSession, lockSession, unlockSession, deleteSession } = useSessionStore()
+  const { sessions, pagination, isLoading, isSaving, fetchSessions, activateSession, lockSession, unlockSession, archiveSession, deleteSession } = useSessionStore()
 
   const [search,       setSearch]       = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -41,6 +41,7 @@ const SessionsPage = () => {
   const [activateTarget, setActivateTarget] = useState(null)
   const [lockTarget,     setLockTarget]     = useState(null)
   const [unlockTarget,   setUnlockTarget]   = useState(null)
+  const [archiveTarget,  setArchiveTarget]  = useState(null)
   const [page,         setPage]         = useState(1)
 
   // Fetch with server-side filters
@@ -93,6 +94,18 @@ const SessionsPage = () => {
       fetchSessions({ page, search, status: statusFilter, limit: 20 })
     } else {
       toastError(result.message || 'Failed to unlock session')
+    }
+  }
+
+  const handleArchive = async () => {
+    if (!archiveTarget) return
+    const result = await archiveSession(archiveTarget.id)
+    if (result.success) {
+      toastSuccess(`Session "${archiveTarget.name}" archived successfully`)
+      setArchiveTarget(null)
+      fetchSessions({ page, search, status: statusFilter, limit: 20 })
+    } else {
+      toastError(result.message || 'Failed to archive session')
     }
   }
 
@@ -269,7 +282,7 @@ const SessionsPage = () => {
                           >
                             View
                           </Button>
-                          {(session.status === 'upcoming' || session.status === 'locked') && (
+                          {(session.status === 'upcoming' || (session.status === 'locked' && !session.is_current)) && (
                             <Button
                               variant="outline"
                               size="xs"
@@ -299,6 +312,16 @@ const SessionsPage = () => {
                               onClick={() => setUnlockTarget(session)}
                             >
                               Unlock
+                            </Button>
+                          )}
+                          {session.status === 'closed' && (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              icon={Archive}
+                              onClick={() => setArchiveTarget(session)}
+                            >
+                              Archive
                             </Button>
                           )}
                           {!session.is_current && (
@@ -460,13 +483,25 @@ const SessionsPage = () => {
         loading={isSaving}
       />
 
+      {/* ── Confirm archive dialog ──────────────────────────────────────── */}
+      <ConfirmDialog
+        open={!!archiveTarget}
+        onClose={() => setArchiveTarget(null)}
+        onConfirm={handleArchive}
+        title="Archive Session?"
+        description={`Move "${archiveTarget?.name}" to archived status? Historical records are preserved and it can be filtered separately.`}
+        confirmLabel="Yes, Archive"
+        variant="warning"
+        loading={isSaving}
+      />
+
       {/* ── Confirm delete dialog ──────────────────────────────────────── */}
       <ConfirmDialog
         open={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         title="Delete Session?"
-        description={`This will permanently delete "${deleteTarget?.name}". All associated data including enrollments, attendance, and results will be lost. This action cannot be undone.`}
+        description={`Delete "${deleteTarget?.name}"? Only empty sessions without enrollments, attendance, or exams can be deleted. If records exist, archive the session instead after closing it.`}
         confirmLabel="Yes, Delete Session"
         variant="danger"
         loading={isSaving}

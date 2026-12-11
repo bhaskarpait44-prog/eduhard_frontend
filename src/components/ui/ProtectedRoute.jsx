@@ -2,7 +2,8 @@
 import { Navigate, useLocation } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 import useAuthStore from '@/store/authStore'
-import { ROUTES } from '@/constants/app'
+import { ROUTES, ROLES } from '@/constants/app'
+import ForcePasswordChangeModal from '@/components/ui/ForcePasswordChangeModal'
 
 /**
  * Wraps routes that require authentication.
@@ -45,6 +46,11 @@ const ProtectedRoute = ({ children, roles = [] }) => {
   // 2. Role check — redirect to dashboard if not allowed
   if (roles.length > 0 && (!user || !roles.includes(user.role))) {
     return <Navigate to={ROUTES.DASHBOARD} replace />
+  }
+
+  // 3. Enforce password change on next login before loading portal content
+  if (user && user.role !== ROLES.STUDENT && user.force_password_change) {
+    return <ForcePasswordChangeModal />
   }
 
   return children
