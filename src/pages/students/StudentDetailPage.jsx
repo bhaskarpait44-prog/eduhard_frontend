@@ -20,6 +20,8 @@ import { getInitials, formatDate, getFileUrl } from '@/utils/helpers'
 import { ROUTES } from '@/constants/app'
 import * as studentApi from '@/api/studentsApi'
 import useAuth from '@/hooks/useAuth'
+import usePermissions from '@/hooks/usePermissions'
+import { StudentPhotoActions, StudentDocumentsCard } from '@/components/students/StudentMediaPanel'
 import TabAuditLog from './tabs/TabAuditLog'
 import TabResults from './tabs/TabResults'
 import TabFees from './tabs/TabFees'
@@ -64,6 +66,9 @@ const StudentDetailPage = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const { toastError, toastSuccess } = useToast()
   const { isAdmin } = useAuth()
+  const { can } = usePermissions()
+  const canManageMedia = isAdmin || can('students.edit') || can('students.create')
+  const [photoLoadError, setPhotoLoadError] = useState(false)
   const {
     selectedStudent: student,
     fetchStudent,
@@ -275,17 +280,17 @@ const StudentDetailPage = () => {
         <div className="space-y-6">
           <div className="p-6 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm space-y-6">
             <div className="flex flex-col items-center text-center">
-              <div className="relative group cursor-pointer" onClick={() => student.photo_path && setPreviewOpen(true)}>
-                <div className="w-24 h-24 rounded-2xl overflow-hidden shadow-md border-4 border-white dark:border-gray-700 flex items-center justify-center bg-indigo-600">
-                  {student.photo_path ? (
-                    <img 
-                      src={getFileUrl(student.photo_path)} 
-                      alt={fullName} 
-                      className="w-full h-full object-cover" 
-                      onError={(e) => {
-                        e.target.style.display = 'none';
-                        e.target.parentElement.innerHTML = `<div class="w-full h-full flex items-center justify-center bg-indigo-600 text-white text-3xl font-bold">${getInitials(fullName)}</div>`;
-                      }}
+              <div
+                className={`relative group ${student.photo_path && !photoLoadError ? 'cursor-pointer' : ''}`}
+                onClick={() => student.photo_path && !photoLoadError && setPreviewOpen(true)}
+              >
+                <div className="w-24 h-24 rounded-2xl overflow-hidden shadow-md border-4 border-white dark:border-gray-700 flex items-center justify-center bg-indigo-600 mx-auto">
+                  {student.photo_path && !photoLoadError ? (
+                    <img
+                      src={getFileUrl(student.photo_path)}
+                      alt={fullName}
+                      className="w-full h-full object-cover"
+                      onError={() => setPhotoLoadError(true)}
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-white text-3xl font-bold">
@@ -293,7 +298,8 @@ const StudentDetailPage = () => {
                     </div>
                   )}
                 </div>
-                <div className="mt-4">
+              </div>
+              <div className="mt-4">
                   <div 
                     className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase mb-1 shadow-sm border ${
                       student.status === 'active' 
@@ -311,7 +317,16 @@ const StudentDetailPage = () => {
                   <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100 leading-tight">{fullName}</h2>
                   <p className="text-sm font-bold text-indigo-600 dark:text-indigo-400 tracking-tight">{student.admission_no}</p>
                 </div>
-              </div>
+              {canManageMedia && (
+                <StudentPhotoActions
+                  studentId={student.id}
+                  hasPhoto={Boolean(student.photo_path && !photoLoadError)}
+                  onUpdated={() => {
+                    setPhotoLoadError(false)
+                    fetchStudent(id)
+                  }}
+                />
+              )}
             </div>
 
             <div className="space-y-4">
@@ -419,7 +434,13 @@ const StudentDetailPage = () => {
             {activeTab === 'family' && <TabFamily student={student} />}
             {activeTab === 'services' && <TabServices student={student} />}
             {activeTab === 'audit' && <TabAuditLog studentId={student.id} />}
-            {activeTab === 'details' && <TabDetails student={student} />}
+            {activeTab === 'details' && (
+              <TabDetails
+                student={student}
+                canManageMedia={canManageMedia}
+                onMediaChanged={() => fetchStudent(id)}
+              />
+            )}
           </div>
         </div>
 
@@ -574,7 +595,7 @@ const StudentDetailPage = () => {
   )
 }
 
-const TabDetails = ({ student }) => {
+const TabDetails = ({ student, canManageMedia, onMediaChanged }) => {
   const documents = student.documents || []
   
   return (
@@ -606,21 +627,12 @@ const TabDetails = ({ student }) => {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Documents */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm p-6">
-          <h3 className="text-base font-bold text-gray-900 dark:text-gray-100 mb-6">Documents</h3>
-          {documents.length === 0 ? (
-            <div className="py-8 text-center border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-xl">
-              <ScrollText size={32} className="mx-auto text-gray-300 dark:text-gray-600 mb-2" />
-              <p className="text-xs text-gray-400 dark:text-gray-400 font-medium">No documents uploaded</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {documents.map(doc => (
-                <DocumentRow key={doc.id} name={doc.name} path={doc.file_path} />
-              ))}
-            </div>
-          )}
-        </div>
+        <StudentDocumentsCard
+          studentId={student.id}
+          documents={documents}
+          canManage={canManageMedia}
+          onChanged={onMediaChanged}
+        />
 
         {/* Address */}
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm p-6">
@@ -678,20 +690,6 @@ const ParentCard = ({ name, role, phone, email }) => (
     <button className="p-2 text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors" title="Reset Password">
       <KeyRound size={16} />
     </button>
-  </div>
-)
-
-const DocumentRow = ({ name, path }) => (
-  <div className="flex items-center justify-between p-3 rounded-lg border border-gray-100 dark:border-gray-700/60 bg-gray-50/50 dark:bg-gray-800/40">
-    <div className="flex items-center gap-3">
-      <div className="p-2 bg-white dark:bg-gray-700 rounded shadow-sm text-red-500 dark:text-red-400">
-        <ScrollText size={16} />
-      </div>
-      <span className="text-xs font-bold text-gray-700 dark:text-gray-200 truncate max-w-[150px]">{name}</span>
-    </div>
-    <a href={getFileUrl(path)} target="_blank" rel="noreferrer" className="p-2 rounded bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-colors">
-      <FileDown size={14} />
-    </a>
   </div>
 )
 

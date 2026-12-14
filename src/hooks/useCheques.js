@@ -1,21 +1,31 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import * as accountantApi from '@/api/accountantApi'
 
 const useCheques = (params = {}) => {
   const [cheques, setCheques] = useState([])
   const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState(null)
+  const paramsKey = JSON.stringify(params)
+
+  const fetchCheques = useCallback(async () => {
+    setIsLoading(true)
+    setError(null)
+    try {
+      const response = await accountantApi.getCheques(params)
+      setCheques(response.data?.cheques || [])
+    } catch (err) {
+      setCheques([])
+      setError(err?.message || 'Failed to load cheques')
+    } finally {
+      setIsLoading(false)
+    }
+  }, [paramsKey])
 
   useEffect(() => {
-    let active = true
-    setIsLoading(true)
-    accountantApi.getCheques(params)
-      .then((response) => active && setCheques(response.data?.cheques || []))
-      .catch(() => {})
-      .finally(() => active && setIsLoading(false))
-    return () => { active = false }
-  }, [JSON.stringify(params)])
+    fetchCheques()
+  }, [fetchCheques])
 
-  return { cheques, isLoading }
+  return { cheques, isLoading, error, refetch: fetchCheques }
 }
 
 export default useCheques

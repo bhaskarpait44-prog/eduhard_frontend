@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { 
   User, MapPin, Phone, Mail, Heart, IdCard, GraduationCap, 
   ArrowLeft, Save, AlertCircle, Clock, ShieldCheck, KeyRound,
-  Trash2, Plus, X, Upload, FileText, CheckCircle2
+  Plus, X, CheckCircle2
 } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -19,7 +19,8 @@ import Badge from '@/components/ui/Badge'
 import { ROUTES } from '@/constants/app'
 import { studentUpdateSchema } from '@/utils/validations'
 import { SectionHeading } from './admit/StepIdentity'
-import { getFileUrl } from '@/utils/helpers'
+import { getFileUrl, getInitials } from '@/utils/helpers'
+import { StudentPhotoActions, StudentDocumentsCard } from '@/components/students/StudentMediaPanel'
 
 const BLOOD_GROUPS = ['A+','A-','B+','B-','AB+','AB-','O+','O-','unknown']
   .map(v => ({ value: v, label: v }))
@@ -31,8 +32,8 @@ const EditStudentPage = () => {
   const { selectedStudent: student, fetchStudent, updateProfile, isSaving } = useAdminStudentStore()
   
   const [loading, setLoading] = useState(true)
-  const [uploading, setUploading] = useState(false)
   const [documents, setDocuments] = useState([])
+  const [photoError, setPhotoError] = useState(false)
   const isSubmittingRef = useRef(false)
 
   usePageTitle(student ? `Edit: ${student.first_name} ${student.last_name}` : 'Edit Student')
@@ -228,38 +229,6 @@ const EditStudentPage = () => {
     }
   }
 
-  const handleFileUpload = async (e) => {
-    const file = e.target.files[0]
-    if (!file) return
-    if (file.size > 5 * 1024 * 1024) return toastError('File too large (Max 5MB)')
-
-    setUploading(true)
-    const formData = new FormData()
-    formData.append('document', file)
-    formData.append('document_type', 'manual_edit')
-
-    try {
-      const res = await api.post(`/students/${id}/documents`, formData)
-      setDocuments(prev => [res.data, ...prev])
-      toastSuccess('Document uploaded')
-    } catch (err) {
-      toastError(err.message || 'Upload failed')
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  const handleDeleteDoc = async (docId) => {
-    if (!window.confirm('Delete this document?')) return
-    try {
-      await api.delete(`/students/${id}/documents/${docId}`)
-      setDocuments(prev => prev.filter(d => d.id !== docId))
-      toastSuccess('Document removed')
-    } catch (err) {
-      toastError(err.message || 'Failed to delete')
-    }
-  }
-
   if (loading) return <div className="max-w-4xl mx-auto p-6 animate-pulse"><div className="h-8 w-48 bg-gray-200 dark:bg-gray-700 rounded mb-6" /><div className="space-y-4"><div className="h-32 bg-gray-100 dark:bg-gray-800 rounded-xl" /><div className="h-64 bg-gray-100 dark:bg-gray-800 rounded-xl" /></div></div>
 
   return (
@@ -287,6 +256,38 @@ const EditStudentPage = () => {
           >
             Save Changes
           </Button>
+        </div>
+      </div>
+
+      {/* Passport Photo & Scan Bar */}
+      <div className="bg-surface rounded-2xl border border-border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+        <div className="flex items-center gap-4">
+          <div className="w-16 h-20 rounded-xl overflow-hidden bg-indigo-600 text-white flex items-center justify-center font-bold text-xl shrink-0 border border-border">
+            {student?.photo_path && !photoError ? (
+              <img
+                src={getFileUrl(student.photo_path)}
+                alt={`${student?.first_name || ''} ${student?.last_name || ''}`.trim()}
+                className="w-full h-full object-cover"
+                onError={() => setPhotoError(true)}
+              />
+            ) : (
+              getInitials(`${student?.first_name || ''} ${student?.last_name || ''}`.trim() || 'S')
+            )}
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-text-primary">Student Passport Photo</h3>
+            <p className="text-xs text-text-muted">Upload and crop a photo, or scan directly using your scanner/camera.</p>
+          </div>
+        </div>
+        <div className="sm:w-auto">
+          <StudentPhotoActions
+            studentId={id}
+            hasPhoto={Boolean(student?.photo_path && !photoError)}
+            onUpdated={() => {
+              setPhotoError(false)
+              fetchStudent(id).catch(() => {})
+            }}
+          />
         </div>
       </div>
 
@@ -616,55 +617,20 @@ const EditStudentPage = () => {
         </div>
 
         {/* Digital Documents */}
-        <div className="bg-surface rounded-2xl border border-border p-6 space-y-6 shadow-sm">
-          <div className="flex items-center justify-between gap-4">
-            <SectionHeading title="Digital Documents" subtitle="Manage certificates and scanned files" />
-            <div className="relative">
-              <input type="file" id="doc-upload" className="hidden" onChange={handleFileUpload} />
-              <Button 
-                variant="secondary" 
-                icon={uploading ? Clock : Upload} 
-                onClick={() => document.getElementById('doc-upload').click()}
-                disabled={uploading}
-                size="sm"
-              >
-                {uploading ? 'Uploading...' : 'Upload New'}
-              </Button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-            {documents.map(doc => (
-              <div key={doc.id} className="p-3 rounded-xl border border-border bg-gray-50/50 dark:bg-gray-900/40 flex items-center justify-between group hover:border-brand transition-colors">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-white dark:bg-gray-800 rounded-lg text-indigo-500 dark:text-indigo-400 shadow-sm"><FileText size={16} /></div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-text-primary truncate max-w-[120px]">{doc.name}</p>
-                    <p className="text-[9px] font-bold text-text-muted uppercase">{doc.document_type?.replace(/_/g, ' ')}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                   <a href={getFileUrl(doc.file_path)} target="_blank" rel="noreferrer" className="p-2 text-text-muted hover:text-brand transition-colors">
-                      <FileText size={14} />
-                   </a>
-                   <button 
-                     type="button" 
-                     onClick={() => handleDeleteDoc(doc.id)} 
-                     className="p-2 text-text-muted hover:text-red-600 transition-colors"
-                   >
-                      <Trash2 size={14} />
-                   </button>
-                </div>
-              </div>
-            ))}
-            {documents.length === 0 && !uploading && (
-              <div className="sm:col-span-2 md:col-span-3 py-10 text-center border-2 border-dashed border-border rounded-xl">
-                 <FileText size={32} className="mx-auto text-gray-200 mb-2" />
-                 <p className="text-xs font-medium text-gray-400 font-bold uppercase tracking-wider">No documents managed yet</p>
-              </div>
-            )}
-          </div>
-        </div>
+        <StudentDocumentsCard
+          studentId={id}
+          documents={documents}
+          canManage
+          title="Digital Documents"
+          subtitle="Upload files or scan directly with your scanner / camera (Max 5MB)"
+          onChanged={(event) => {
+            if (event?.type === 'uploaded' && event.doc) {
+              setDocuments((prev) => [event.doc, ...prev])
+            } else if (event?.type === 'deleted') {
+              setDocuments((prev) => prev.filter((d) => d.id !== event.docId))
+            }
+          }}
+        />
 
         {/* Change Reason */}
         <div className="bg-amber-50/50 rounded-2xl border border-amber-200 p-6 space-y-4 shadow-sm">

@@ -28,6 +28,7 @@ const ReceptionistDashboard = lazy(() => import('@/pages/receptionist/Receptioni
 const ReceptionistVisitorLog = lazy(() => import('@/pages/receptionist/VisitorLog'))
 const ReceptionistStudentSearch = lazy(() => import('@/pages/receptionist/StudentSearch'))
 const ReceptionistNotices = lazy(() => import('@/pages/receptionist/ReceptionistNotices'))
+const ReceptionistProfile = lazy(() => import('@/pages/receptionist/ReceptionistProfile'))
 const ParentDashboard = lazy(() => import('@/pages/parent/ParentDashboard'))
 const ParentWards = lazy(() => import('@/pages/parent/ParentWards'))
 const ParentAttendance = lazy(() => import('@/pages/parent/ParentAttendance'))
@@ -320,9 +321,31 @@ const router = createBrowserRouter([
       { index: true, element: <Navigate to="dashboard" replace /> },
       { path: 'dashboard', element: <Lazy component={ReceptionistDashboard} /> },
       { path: 'visitors', element: <Lazy component={ReceptionistVisitorLog} /> },
-      { path: 'students', element: <Lazy component={ReceptionistStudentSearch} /> },
-      { path: 'notices', element: <Lazy component={ReceptionistNotices} /> },
-      { path: 'profile', element: <Lazy component={PlaceholderPage} /> },
+      {
+        path: 'students',
+        element: (
+          <ProtectedRoute permission="students.view">
+            <Lazy component={ReceptionistStudentSearch} />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'academic-calendar',
+        element: (
+          <ProtectedRoute permission="calendar.view">
+            <Lazy component={AcademicCalendarPage} />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'notices',
+        element: (
+          <ProtectedRoute permission="notices.view">
+            <Lazy component={ReceptionistNotices} />
+          </ProtectedRoute>
+        ),
+      },
+      { path: 'profile', element: <Lazy component={ReceptionistProfile} /> },
     ],
   },
 
@@ -807,7 +830,7 @@ const router = createBrowserRouter([
       {
         path: ROUTES.ACADEMIC_CALENDAR,
         element: (
-          <ProtectedRoute roles={[ROLES.ADMIN, ROLES.TEACHER, ROLES.ACCOUNTANT, ROLES.RECEPTIONIST]}>
+          <ProtectedRoute roles={[ROLES.ADMIN, ROLES.TEACHER, ROLES.ACCOUNTANT, ROLES.RECEPTIONIST]} permission="calendar.view">
             <Lazy component={AcademicCalendarPage} />
           </ProtectedRoute>
         ),

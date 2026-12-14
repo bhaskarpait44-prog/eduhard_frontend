@@ -6,6 +6,7 @@ const useTeacherStudents = () => {
   const [subjects, setSubjects] = useState([])
   const [classTeacherSections, setClassTeacherSections] = useState([])
   const [loadingList, setLoadingList] = useState(true)
+  const [error, setError] = useState(null)
   const [detailCache, setDetailCache] = useState({})
   const [attendanceCache, setAttendanceCache] = useState({})
   const [resultsCache, setResultsCache] = useState({})
@@ -14,6 +15,7 @@ const useTeacherStudents = () => {
 
   const fetchStudents = useCallback(async (params = {}) => {
     setLoadingList(true)
+    setError(null)
     try {
       const res = await teacherApi.getTeacherStudents(params)
       const rows = res?.data?.students || []
@@ -21,16 +23,34 @@ const useTeacherStudents = () => {
       setSubjects(res?.data?.available_subjects || [])
       setClassTeacherSections(res?.data?.class_teacher_sections || [])
       return rows
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to load student list.'
+      setError(msg)
+      throw err
     } finally {
       setLoadingList(false)
     }
   }, [])
 
   useEffect(() => {
-    fetchStudents().catch(() => {
-      setLoadingList(false)
-    })
-  }, [fetchStudents])
+    let active = true
+    teacherApi.getTeacherStudents({})
+      .then((res) => {
+        if (!active) return
+        setStudents(res?.data?.students || [])
+        setSubjects(res?.data?.available_subjects || [])
+        setClassTeacherSections(res?.data?.class_teacher_sections || [])
+        setError(null)
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(err?.response?.data?.message || err?.message || 'Failed to load student list.')
+      })
+      .finally(() => {
+        if (active) setLoadingList(false)
+      })
+    return () => { active = false }
+  }, [])
 
   const loadStudentBundle = useCallback(async (studentId) => {
     setLoadingStudentId(studentId)
@@ -107,7 +127,9 @@ const useTeacherStudents = () => {
     students,
     sections,
     subjects,
+    classTeacherSections,
     loadingList,
+    error,
     loadingStudentId,
     fetchStudents,
     loadStudentBundle,

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
@@ -12,7 +12,7 @@ import {
 import Cropper from 'react-easy-crop'
 import { getCroppedImg } from '@/utils/imageUtils'
 import Input from '@/components/ui/Input'
-import { APP_NAME } from '@/constants/app'
+import { APP_NAME, ROUTES } from '@/constants/app'
 import './AdmissionsPortal.css'
 
 // ── Validation Schema ───────────────────────────────────────────────────────
@@ -24,7 +24,10 @@ const applicationSchema = z.object({
   // Step 1: Identity
   first_name: z.string().min(1, 'First name is required'),
   last_name: z.string().min(1, 'Last name is required'),
-  date_of_birth: z.string().min(1, 'Date of birth is required'),
+  date_of_birth: z
+    .string()
+    .min(1, 'Date of birth is required')
+    .refine((val) => !isNaN(Date.parse(val)) && new Date(val) < new Date(), 'Date of birth must be in the past'),
   gender: z.enum(['male', 'female', 'other'], { required_error: 'Gender is required' }),
   aadhar_no: z.string().regex(aadharRegex, 'Enter valid 12-digit Aadhar').optional().or(z.literal('')),
   nationality: z.string().min(1, 'Nationality is required'),
@@ -122,6 +125,7 @@ const AdmissionsPortal = () => {
   const [apiError, setApiError] = useState(null)
   const [isClosed, setIsClosed] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [copiedRef, setCopiedRef] = useState(false)
   
   // Cropping
   const [cropModal, setCropModal] = useState(false)
@@ -142,7 +146,7 @@ const AdmissionsPortal = () => {
 
   const {
     register, handleSubmit, trigger, watch, setValue,
-    setError, clearErrors,
+    setError,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(applicationSchema),
@@ -152,35 +156,6 @@ const AdmissionsPortal = () => {
       medium: 'English', caste: 'Gen', is_permanent_same: false
     }
   })
-
-  const checkTimeouts = useRef({})
-  const handleUniqueCheck = async (field, label, value) => {
-    if (!value || value.trim() === '') {
-      clearErrors(field)
-      return
-    }
-    try {
-      const res = await api.get('/public/check-uniqueness', {
-        params: { field, value }
-      })
-      if (!res.data.isUnique) {
-        setError(field, { type: 'manual', message: `${label} is already taken` })
-      } else {
-        clearErrors(field)
-      }
-    } catch (err) {
-      console.error(err)
-    }
-  }
-
-  const handleUniqueCheckDebounced = (field, label, value) => {
-    if (checkTimeouts.current[field]) {
-      clearTimeout(checkTimeouts.current[field])
-    }
-    checkTimeouts.current[field] = setTimeout(() => {
-      handleUniqueCheck(field, label, value)
-    }, 500)
-  }
 
   const formData = watch()
   const isPermanentSame = watch('is_permanent_same')
@@ -201,16 +176,17 @@ const AdmissionsPortal = () => {
 
   const fatherPhone = watch('father_phone')
   const emergencyContact = watch('emergency_contact')
-  const [lastFatherPhone, setLastFatherPhone] = useState(fatherPhone || '')
+  const [lastFatherPhone, setLastFatherPhone] = useState('')
 
-  if (fatherPhone !== lastFatherPhone) {
-    setLastFatherPhone(fatherPhone || '')
-    if (!emergencyContact || emergencyContact === lastFatherPhone) {
-      Promise.resolve().then(() => {
-        setValue('emergency_contact', fatherPhone)
-      })
+  useEffect(() => {
+    const fPhone = fatherPhone || ''
+    if (fPhone !== lastFatherPhone) {
+      setLastFatherPhone(fPhone)
+      if (!emergencyContact || emergencyContact === lastFatherPhone) {
+        setValue('emergency_contact', fPhone)
+      }
     }
-  }
+  }, [fatherPhone, lastFatherPhone, emergencyContact, setValue])
 
   useEffect(() => {
     const fetchData = async () => {
@@ -264,44 +240,12 @@ const AdmissionsPortal = () => {
     const isValid = await trigger(fields)
     if (!isValid) return
 
-    // Final uniqueness checks before proceeding
-    if (currentStep === 1) {
-      const aadharVal = watch('aadhar_no')
-      if (aadharVal && aadharVal.trim() !== '') {
-        try {
-          const res = await api.get('/public/check-uniqueness', { params: { field: 'aadhar_no', value: aadharVal } })
-          if (!res.data.isUnique) {
-            setError('aadhar_no', { type: 'manual', message: 'Student Aadhar No. is already taken' })
-            return
-          }
-        } catch (e) {
-          console.error(e)
-        }
-      }
-    }
-
     if (currentStep === 2) {
-      const uniqueChecks = [
-        { key: 'phone', label: 'Student Phone', val: watch('phone') },
-        { key: 'email', label: 'Student Email', val: watch('email') },
-        { key: 'father_phone', label: "Father's Phone No", val: watch('father_phone') },
-        { key: 'parent_email', label: "Father's Email", val: watch('father_email') },
-        { key: 'father_aadhar', label: "Father's Aadhaar", val: watch('father_aadhar') },
-        { key: 'mother_phone', label: "Mother's Phone No", val: watch('mother_phone') },
-      ]
-
-      for (const check of uniqueChecks) {
-        if (check.val && check.val.trim() !== '') {
-          try {
-            const res = await api.get('/public/check-uniqueness', { params: { field: check.key, value: check.val } })
-            if (!res.data.isUnique) {
-              setError(check.key === 'parent_email' ? 'father_email' : check.key, { type: 'manual', message: `${check.label} is already taken` })
-              return
-            }
-          } catch (e) {
-            console.error(e)
-          }
-        }
+      const studentEmail = watch('email')?.trim().toLowerCase()
+      const fatherEmail = watch('father_email')?.trim().toLowerCase()
+      if (studentEmail && fatherEmail && studentEmail === fatherEmail) {
+        setError('email', { type: 'manual', message: 'Student email and Father email cannot be the same' })
+        return
       }
     }
 
@@ -423,9 +367,14 @@ const AdmissionsPortal = () => {
         <h1 className="closed-title">Admissions Closed</h1>
         <p className="closed-body">The online admission portal is currently closed for the academic session {sessions[0]?.name}. Please contact the school office for inquiries.</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <a href="/status" className="btn-primary-clean" style={{ justifyContent: 'center' }}>Track Application Status</a>
+          <a href={ROUTES.ADMISSION_STATUS} className="btn-primary-clean" style={{ justifyContent: 'center' }}>Track Application Status</a>
           <button className="btn-secondary-clean" style={{ justifyContent: 'center', border: 'none' }} onClick={() => window.location.href = '/'}>Return to Home</button>
         </div>
+        {(sessions[0]?.school_phone || sessions[0]?.school_email) && (
+          <p className="text-xs text-slate-400 mt-4">
+            {[sessions[0]?.school_phone, sessions[0]?.school_email].filter(Boolean).join(' • ')}
+          </p>
+        )}
       </div>
     </div>
   )
@@ -441,13 +390,31 @@ const AdmissionsPortal = () => {
 
         <div className="reference-block">
           <p className="reference-label">Tracking Reference Number</p>
-          <div className="reference-code">{submittedData.reference}</div>
-          <p className="reference-hint">Please save this reference number. It is required to track your application status.</p>
+          <div className="flex items-center justify-center gap-2">
+            <div className="reference-code">{submittedData.reference}</div>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(submittedData.reference)
+                  setCopiedRef(true)
+                  setTimeout(() => setCopiedRef(false), 2000)
+                } catch { /* ignore */ }
+              }}
+              className="p-2 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-primary transition-colors"
+              title="Copy reference number"
+            >
+              {copiedRef ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}
+            </button>
+          </div>
+          <p className="reference-hint">
+            {copiedRef ? 'Copied to clipboard!' : 'Please save this reference number. It is required to track your application status.'}
+          </p>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <button className="btn-primary-clean" style={{ justifyContent: 'center' }} onClick={() => window.location.href = '/'}>Return to Home</button>
-          <a href="/status" className="btn-secondary-clean" style={{ justifyContent: 'center' }}>
+          <a href={ROUTES.ADMISSION_STATUS} className="btn-secondary-clean" style={{ justifyContent: 'center' }}>
             <Search size={18} /> Track Application
           </a>
         </div>
@@ -474,7 +441,7 @@ const AdmissionsPortal = () => {
           </div>
           <h1 className="school-name">{APP_NAME}<span className="session-tag">Admissions {sessions[0]?.name}</span></h1>
         </div>
-        <a href="/admissions/status" className="track-link">
+        <a href={ROUTES.ADMISSION_STATUS} className="track-link">
           <Search size={14} /> Track Status
         </a>
       </header>
@@ -514,6 +481,7 @@ const AdmissionsPortal = () => {
                     <label>Date of Birth <span className="text-red-500">*</span></label>
                     <Input
                       type="date"
+                      max={new Date().toISOString().split('T')[0]}
                       {...register('date_of_birth')}
                       className="!pl-[18px] !pr-[18px]"
                       style={{
@@ -537,9 +505,7 @@ const AdmissionsPortal = () => {
                   </div>
                   <div className={`form-field ${errors.aadhar_no ? 'error' : ''}`}>
                     <label>Student Aadhar No.</label>
-                    <input {...register('aadhar_no', {
-                      onChange: (e) => handleUniqueCheckDebounced('aadhar_no', 'Student Aadhar No.', e.target.value)
-                    })} maxLength={12} placeholder="12-digit UID" />
+                    <input {...register('aadhar_no')} maxLength={12} placeholder="12-digit UID" />
                     {errors.aadhar_no && <span className="error-message">{errors.aadhar_no.message}</span>}
                   </div>
                   <div className={`form-field ${errors.nationality ? 'error' : ''}`}>
@@ -763,23 +729,17 @@ const AdmissionsPortal = () => {
                       </div>
                       <div className={`form-field ${errors.father_phone ? 'error' : ''}`}>
                         <label>Father's Phone No <span className="text-red-500">*</span></label>
-                        <input {...register('father_phone', {
-                          onChange: (e) => handleUniqueCheckDebounced('father_phone', "Father's Phone No", e.target.value)
-                        })} maxLength={10} placeholder="10-digit mobile" />
+                        <input {...register('father_phone')} maxLength={10} placeholder="10-digit mobile" />
                         {errors.father_phone && <span className="error-message">{errors.father_phone.message}</span>}
                       </div>
                       <div className={`form-field ${errors.father_email ? 'error' : ''}`}>
                         <label>Father's Email <span className="text-red-500">*</span></label>
-                        <input {...register('father_email', {
-                          onChange: (e) => handleUniqueCheckDebounced('parent_email', "Father's Email", e.target.value)
-                        })} type="email" placeholder="Required for portal access" />
+                        <input {...register('father_email')} type="email" placeholder="Required for portal access" />
                         {errors.father_email && <span className="error-message">{errors.father_email.message}</span>}
                       </div>
                       <div className="form-field">
                         <label>Father's Aadhar</label>
-                        <input {...register('father_aadhar', {
-                          onChange: (e) => handleUniqueCheckDebounced('father_aadhar', "Father's Aadhaar", e.target.value)
-                        })} maxLength={12} placeholder="12-digit UID" />
+                        <input {...register('father_aadhar')} maxLength={12} placeholder="12-digit UID" />
                         {errors.father_aadhar && <span className="error-message">{errors.father_aadhar.message}</span>}
                       </div>
                     </div>
@@ -798,9 +758,7 @@ const AdmissionsPortal = () => {
                       </div>
                       <div className={`form-field ${errors.mother_phone ? 'error' : ''}`}>
                         <label>Mother's Phone No</label>
-                        <input {...register('mother_phone', {
-                          onChange: (e) => handleUniqueCheckDebounced('mother_phone', "Mother's Phone No", e.target.value)
-                        })} maxLength={10} placeholder="Optional" />
+                        <input {...register('mother_phone')} maxLength={10} placeholder="Optional" />
                         {errors.mother_phone && <span className="error-message">{errors.mother_phone.message}</span>}
                       </div>
                       <div className="form-field">
@@ -817,16 +775,12 @@ const AdmissionsPortal = () => {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
                     <div className={`form-field ${errors.phone ? 'error' : ''}`}>
                       <label>Student Phone <span className="text-red-500">*</span></label>
-                      <input {...register('phone', {
-                        onChange: (e) => handleUniqueCheckDebounced('phone', 'Student Phone', e.target.value)
-                      })} maxLength={10} placeholder="Mobile number" />
+                      <input {...register('phone')} maxLength={10} placeholder="Mobile number" />
                       {errors.phone && <span className="error-message">{errors.phone.message}</span>}
                     </div>
                     <div className={`form-field ${errors.email ? 'error' : ''}`}>
                       <label>Student Email</label>
-                      <input type="email" {...register('email', {
-                        onChange: (e) => handleUniqueCheckDebounced('email', 'Student Email', e.target.value)
-                      })} placeholder="Student email address (optional)" />
+                      <input type="email" {...register('email')} placeholder="Student email address (optional)" />
                       {errors.email && <span className="error-message">{errors.email.message}</span>}
                     </div>
                   </div>
@@ -840,7 +794,7 @@ const AdmissionsPortal = () => {
                         <option value="B+">B+</option><option value="B-">B-</option>
                         <option value="O+">O+</option><option value="O-">O-</option>
                         <option value="AB+">AB+</option><option value="AB-">AB-</option>
-                        <option value="Unknown">Don't Know</option>
+                        <option value="unknown">Don't Know</option>
                       </select>
                       {errors.blood_group && <span className="error-message">{errors.blood_group.message}</span>}
                     </div>
@@ -888,9 +842,10 @@ const AdmissionsPortal = () => {
                   <p className="card-subtitle-simple">Upload digital copies for faster processing. Max 3MB per file.</p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mt-8">
-                  <FileField label="Latest Passport Photo" name="photo" files={files} onChange={handleFileChange} required />
-                  <FileField label="Birth Certificate" name="birth_certificate" files={files} onChange={handleFileChange} required />
+                  <FileField label="Latest Passport Photo (Recommended)" name="photo" files={files} onChange={handleFileChange} />
+                  <FileField label="Birth Certificate (Recommended)" name="birth_certificate" files={files} onChange={handleFileChange} />
                   <FileField label="Marksheet / Report Card" name="marksheet" files={files} onChange={handleFileChange} />
+                  <FileField label="Transfer Certificate" name="transfer_certificate" files={files} onChange={handleFileChange} />
                   <FileField label="PRC / Residence Proof" name="prc" files={files} onChange={handleFileChange} />
                   <FileField label="Category Certificate" name="caste_certificate" files={files} onChange={handleFileChange} />
                   <FileField label="Student Aadhar Card" name="aadhar_student" files={files} onChange={handleFileChange} />

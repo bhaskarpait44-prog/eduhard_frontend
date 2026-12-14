@@ -1,7 +1,8 @@
 // src/pages/audit/AuditLogListPage.jsx
-import { useEffect, useState, useCallback } from 'react'
-import { FileSpreadsheet, ChevronLeft, ChevronRight, Eye, Filter, X, ScrollText } from 'lucide-react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
+import { FileSpreadsheet, ChevronLeft, ChevronRight, Eye, Search, X, ScrollText } from 'lucide-react'
 import useAuditStore from '@/store/auditStore'
+import { AUDIT_TABLE_LABELS } from '@/api/auditApi'
 import useToast from '@/hooks/useToast'
 import Button from '@/components/ui/Button'
 import Select from '@/components/ui/Select'
@@ -10,26 +11,24 @@ import TableSkeleton from '@/components/ui/TableSkeleton'
 import DateRangePicker from '@/components/ui/DateRangePicker'
 import { OldValue, NewValue } from '@/components/ui/ValueDiff'
 import AuditDetailModal from './AuditDetailModal'
-import { formatDate, debounce, truncate } from '@/utils/helpers'
-
-const TABLE_OPTIONS = [
-  { value: 'students',         label: 'Students'          },
-  { value: 'student_profiles', label: 'Student Profiles'  },
-  { value: 'classes',          label: 'Classes'           },
-  { value: 'subjects',         label: 'Subjects'          },
-  { value: 'enrollments',      label: 'Enrollments'       },
-  { value: 'attendance',       label: 'Attendance'        },
-  { value: 'exam_results',     label: 'Exam Marks'        },
-  { value: 'student_results',  label: 'Final Results'     },
-  { value: 'fee_structures',   label: 'Fee Structures'    },
-  { value: 'fee_invoices',     label: 'Fee Invoices'      },
-  { value: 'sessions',         label: 'Sessions'          },
-]
+import { truncate } from '@/utils/helpers'
 
 const AuditLogListPage = () => {
   const { toastError, toastSuccess } = useToast()
-  const { logs, pagination, admins, isLoading, fetchLogs, fetchAdmins, exportLogs } = useAuditStore()
+  const {
+    logs,
+    pagination,
+    admins,
+    tables,
+    isLoading,
+    fetchLogs,
+    fetchAdmins,
+    fetchTables,
+    exportLogs,
+  } = useAuditStore()
 
+  const [search,     setSearch]     = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [fromDate,   setFromDate]   = useState('')
   const [toDate,     setToDate]     = useState('')
   const [adminId,    setAdminId]    = useState('')
@@ -42,71 +41,108 @@ const AuditLogListPage = () => {
   const dateError = fromDate && toDate && new Date(fromDate) > new Date(toDate)
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim())
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [search])
+
+  useEffect(() => {
     fetchAdmins().catch(() => {})
-  }, [])
+    fetchTables().catch(() => {})
+  }, [fetchAdmins, fetchTables])
+
+  const tableOptions = useMemo(() => {
+    const seen = new Set()
+    const list = []
+    ;(tables || []).forEach((t) => {
+      seen.add(t.table_name)
+      const label = AUDIT_TABLE_LABELS[t.table_name] || t.table_name
+      list.push({ value: t.table_name, label: `${label} (${t.count})` })
+    })
+    Object.entries(AUDIT_TABLE_LABELS).forEach(([key, label]) => {
+      if (!seen.has(key)) {
+        list.push({ value: key, label })
+      }
+    })
+    return list
+  }, [tables])
 
   const buildParams = useCallback((isExport = false) => ({
     page      : isExport ? 1 : page,
-    limit     : isExport ? 5000 : 30,
+    limit     : isExport ? undefined : 30,
     from      : fromDate   || undefined,
     to        : toDate     || undefined,
     admin_id  : adminId    || undefined,
     table_name: tableName  || undefined,
     record_id : recordId   || undefined,
-  }), [page, fromDate, toDate, adminId, tableName, recordId])
+    search    : debouncedSearch || undefined,
+  }), [page, fromDate, toDate, adminId, tableName, recordId, debouncedSearch])
 
   useEffect(() => {
     if (dateError) return
     fetchLogs(buildParams())
-      .catch(() => toastError('Failed to load audit logs'))
-  }, [page, fromDate, toDate, adminId, tableName, recordId, dateError])
+      .catch((err) => toastError(err.message || 'Failed to load audit logs'))
+  }, [fetchLogs, buildParams, dateError, toastError])
 
   const clearFilters = () => {
+    setSearch(''); setDebouncedSearch('')
     setFromDate(''); setToDate(''); setAdminId('')
     setTableName(''); setRecordId(''); setPage(1)
   }
 
-  const hasFilters = fromDate || toDate || adminId || tableName || recordId
+  const hasFilters = Boolean(search || fromDate || toDate || adminId || tableName || recordId)
 
   const handleExport = async () => {
     setIsExporting(true)
     try {
       const allLogs = await exportLogs(buildParams(true))
-      
+
       if (allLogs.length === 0) {
         toastError('No logs found matching your filters')
         return
       }
 
-      // Build CSV from fetched logs
-      const headers = ['Timestamp','Admin','Table','Record ID','Field','Old Value','New Value','Reason','IP']
-      const rows = allLogs.map(log => [
-        new Date(log.created_at).toISOString(),
-        log.changed_by_name || log.admin_name || log.changed_by || '—',
-        log.table_name,
-        log.record_id,
-        log.field_name,
-        log.old_value || '',
-        log.new_value || '',
-        log.reason    || '',
-        log.ip_address|| '',
-      ])
+      const headers = ['Timestamp', 'User', 'Role', 'Table', 'Record ID', 'Field', 'Old Value', 'New Value', 'Reason', 'IP']
+      const safeCsvCell = (val) => {
+        const s = String(val ?? '')
+        const neutralized = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
+        return `"${neutralized.replace(/"/g, '""')}"`
+      }
+      const rows = allLogs.map(log => {
+        const parsedTs = log.created_at ? new Date(log.created_at) : null
+        const tsText = parsedTs && !Number.isNaN(parsedTs.getTime()) ? parsedTs.toISOString() : ''
+        return [
+          tsText,
+          log.changed_by_name || log.admin_name || (log.changed_by ? `User #${log.changed_by}` : 'System'),
+          log.changed_by_role || '',
+          log.table_name,
+          log.record_id,
+          log.field_name,
+          log.old_value ?? '',
+          log.new_value ?? '',
+          log.reason    ?? '',
+          log.ip_address ?? '',
+        ]
+      })
 
-      const csv = [headers, ...rows]
-        .map(row => row.map(c => `"${String(c ?? '').replace(/"/g,'""')}"`).join(','))
+      const csvContent = [headers, ...rows]
+        .map(row => row.map(safeCsvCell).join(','))
         .join('\n')
 
-      const blob = new Blob([csv], { type: 'text/csv' })
+      const blob = new Blob([`\uFEFF${csvContent}`], { type: 'text/csv;charset=utf-8;' })
       const url  = URL.createObjectURL(blob)
       const a    = document.createElement('a')
       a.href     = url
       a.download = `audit-logs-${new Date().toISOString().split('T')[0]}.csv`
+      document.body.appendChild(a)
       a.click()
-      URL.revokeObjectURL(url)
-      
+      document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+
       toastSuccess(`Exported ${allLogs.length} records successfully`)
     } catch (err) {
-      toastError('Failed to export audit logs')
+      toastError(err.message || 'Failed to export audit logs')
       console.error(err)
     } finally {
       setIsExporting(false)
@@ -125,8 +161,7 @@ const AuditLogListPage = () => {
 
   return (
     <div className="space-y-5">
-
-      {/* ── Filters ─────────────────────────────────────────────────── */}
+      {/* Filters */}
       <div
         className="p-4 rounded-2xl space-y-3"
         style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
@@ -141,6 +176,7 @@ const AuditLogListPage = () => {
           <div className="ml-auto flex items-end gap-2">
             {hasFilters && (
               <button
+                type="button"
                 onClick={clearFilters}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm transition-colors"
                 style={{ color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)' }}
@@ -162,30 +198,54 @@ const AuditLogListPage = () => {
           </div>
         </div>
 
-        {/* Row 2 — dropdowns + record id search */}
-        <div className="flex flex-wrap gap-3">
+        {/* Row 2 — search + dropdowns + record id */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
+              Search
+            </label>
+            <div className="relative">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--color-text-muted)' }} />
+              <input
+                type="text"
+                value={search}
+                onChange={e => { setSearch(e.target.value); setPage(1) }}
+                placeholder="Field, value, reason, user…"
+                className="w-full pl-8 pr-3 py-2 rounded-xl text-sm outline-none"
+                style={{
+                  backgroundColor: 'var(--color-surface)',
+                  border         : '1.5px solid var(--color-border)',
+                  color          : 'var(--color-text-primary)',
+                }}
+                onFocus={e  => e.target.style.borderColor = 'var(--color-brand)'}
+                onBlur={e   => e.target.style.borderColor = 'var(--color-border)'}
+              />
+            </div>
+          </div>
+
           <Select
-            label="Admin"
+            label="User / Staff"
             value={adminId}
             onChange={e => { setAdminId(e.target.value); setPage(1) }}
-            options={(admins || []).map(a => ({ value: String(a.id), label: a.name }))}
-            placeholder="All admins"
-            containerClassName="flex-1 min-w-36"
+            options={(admins || []).map(a => ({ value: String(a.id), label: `${a.name} (${a.role})` }))}
+            placeholder="All users"
           />
+
           <Select
             label="Table"
             value={tableName}
             onChange={e => { setTableName(e.target.value); setPage(1) }}
-            options={TABLE_OPTIONS}
+            options={tableOptions}
             placeholder="All tables"
-            containerClassName="flex-1 min-w-36"
           />
-          <div className="flex flex-col gap-1.5 flex-1 min-w-36">
+
+          <div className="flex flex-col gap-1.5">
             <label className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
               Record ID
             </label>
             <input
               type="number"
+              min="1"
               value={recordId}
               onChange={e => { setRecordId(e.target.value); setPage(1) }}
               placeholder="Search by ID…"
@@ -210,12 +270,15 @@ const AuditLogListPage = () => {
         {/* Active filter chips */}
         {hasFilters && (
           <div className="flex flex-wrap gap-2 pt-1">
+            {search && (
+              <FilterChip label={`Search: "${search}"`} onRemove={() => { setSearch(''); setDebouncedSearch(''); setPage(1) }} />
+            )}
             {tableName && (
-              <FilterChip label={`Table: ${tableName}`} onRemove={() => { setTableName(''); setPage(1) }} />
+              <FilterChip label={`Table: ${AUDIT_TABLE_LABELS[tableName] || tableName}`} onRemove={() => { setTableName(''); setPage(1) }} />
             )}
             {adminId && (
               <FilterChip
-                label={`Admin: ${admins.find(a => String(a.id) === adminId)?.name || adminId}`}
+                label={`User: ${admins.find(a => String(a.id) === adminId)?.name || adminId}`}
                 onRemove={() => { setAdminId(''); setPage(1) }}
               />
             )}
@@ -232,7 +295,7 @@ const AuditLogListPage = () => {
         )}
       </div>
 
-      {/* ── Results count ───────────────────────────────────────────── */}
+      {/* Results count */}
       {!isLoading && (
         <div className="flex items-center justify-between">
           <p className="text-xs" style={{ color: 'var(--color-text-muted)' }}>
@@ -245,13 +308,13 @@ const AuditLogListPage = () => {
         </div>
       )}
 
-      {/* ── Table ───────────────────────────────────────────────────── */}
+      {/* Table */}
       <div
         className="rounded-2xl overflow-hidden"
         style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
       >
         {isLoading ? (
-          <TableSkeleton cols={8} rows={6} />
+          <TableSkeleton cols={9} rows={6} />
         ) : logs.length === 0 ? (
           <EmptyState
             icon={ScrollText}
@@ -264,8 +327,9 @@ const AuditLogListPage = () => {
             <table className="w-full">
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--color-border)' }}>
-                  {['Timestamp','Admin','Table','Rec ID','Field','Old Value','New Value','Reason',''].map(h => (
-                    <th key={h}
+                  {['Timestamp', 'User', 'Table', 'Rec ID', 'Field', 'Old Value', 'New Value', 'Reason', ''].map(h => (
+                    <th
+                      key={h}
                       className="px-4 py-3.5 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap"
                       style={{ color: 'var(--color-text-muted)' }}
                     >
@@ -284,14 +348,12 @@ const AuditLogListPage = () => {
                     onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--color-surface-raised)'}
                     onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
                   >
-                    {/* Timestamp */}
                     <td className="px-4 py-3.5 whitespace-nowrap">
                       <p className="text-xs font-mono" style={{ color: 'var(--color-text-secondary)' }}>
                         {formatTimestamp(log.created_at)}
                       </p>
                     </td>
 
-                    {/* Admin */}
                     <td className="px-4 py-3.5">
                       <div className="flex items-center gap-2">
                         <div
@@ -306,22 +368,19 @@ const AuditLogListPage = () => {
                       </div>
                     </td>
 
-                    {/* Table */}
                     <td className="px-4 py-3.5">
                       <span
-                        className="text-xs font-mono px-2 py-0.5 rounded"
+                        className="text-xs font-mono px-2 py-0.5 rounded whitespace-nowrap"
                         style={{ backgroundColor: 'var(--color-surface-raised)', color: 'var(--color-brand)' }}
                       >
-                        {log.table_name}
+                        {AUDIT_TABLE_LABELS[log.table_name] || log.table_name}
                       </span>
                     </td>
 
-                    {/* Record ID */}
                     <td className="px-4 py-3.5 text-xs font-mono" style={{ color: 'var(--color-text-muted)' }}>
                       #{log.record_id}
                     </td>
 
-                    {/* Field */}
                     <td className="px-4 py-3.5">
                       <span
                         className="text-xs font-mono px-1.5 py-0.5 rounded"
@@ -331,24 +390,20 @@ const AuditLogListPage = () => {
                       </span>
                     </td>
 
-                    {/* Old value */}
                     <td className="px-4 py-3.5 max-w-28">
                       <OldValue value={truncate(log.old_value, 20)} />
                     </td>
 
-                    {/* New value */}
                     <td className="px-4 py-3.5 max-w-28">
                       <NewValue value={truncate(log.new_value, 20)} />
                     </td>
 
-                    {/* Reason */}
                     <td className="px-4 py-3.5 max-w-40">
                       <p className="text-xs italic truncate" style={{ color: 'var(--color-text-secondary)' }}>
                         {log.reason ? `"${truncate(log.reason, 35)}"` : '—'}
                       </p>
                     </td>
 
-                    {/* View icon */}
                     <td className="px-4 py-3.5">
                       <Eye size={15} style={{ color: 'var(--color-text-muted)' }} />
                     </td>
@@ -360,7 +415,7 @@ const AuditLogListPage = () => {
         )}
       </div>
 
-      {/* ── Pagination ───────────────────────────────────────────────── */}
+      {/* Pagination */}
       {pagination.totalPages > 1 && (
         <div className="flex items-center justify-center gap-2">
           <Button
@@ -372,13 +427,14 @@ const AuditLogListPage = () => {
             const start = Math.min(
               Math.max(1, pagination.page - 3),
               Math.max(1, pagination.totalPages - 6)
-            );
+            )
             return Array.from({ length: Math.min(7, pagination.totalPages) }, (_, i) => {
-              const p = start + i;
-              if (p > pagination.totalPages) return null;
+              const p = start + i
+              if (p > pagination.totalPages) return null
               return (
                 <button
                   key={p}
+                  type="button"
                   onClick={() => setPage(p)}
                   className="w-8 h-8 rounded-lg text-sm font-medium transition-colors"
                   style={{
@@ -400,9 +456,8 @@ const AuditLogListPage = () => {
         </div>
       )}
 
-      {/* Detail modal */}
       <AuditDetailModal
-        open={!!detail}
+        open={Boolean(detail)}
         log={detail}
         onClose={() => setDetail(null)}
       />
@@ -416,7 +471,7 @@ const FilterChip = ({ label, onRemove }) => (
     style={{ backgroundColor: 'var(--color-surface-raised)', color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)' }}
   >
     {label}
-    <button onClick={onRemove} className="hover:opacity-70 transition-opacity">
+    <button type="button" onClick={onRemove} className="hover:opacity-70 transition-opacity">
       <X size={11} />
     </button>
   </span>

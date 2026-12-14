@@ -2,6 +2,8 @@
 import { create } from 'zustand'
 import * as api from '@/api/academicCalendarApi'
 
+const getErrMsg = (err) => err?.response?.data?.message || err?.message || 'Request failed'
+
 const useAcademicCalendarStore = create((set, get) => ({
   events      : [],
   isLoading   : false,
@@ -23,8 +25,9 @@ const useAcademicCalendarStore = create((set, get) => ({
       set({ events: res.data || [], isLoading: false })
       return { success: true, data: res.data }
     } catch (err) {
-      set({ isLoading: false, error: err.message })
-      return { success: false, message: err.message }
+      const msg = getErrMsg(err)
+      set({ isLoading: false, error: msg })
+      return { success: false, message: msg }
     }
   },
 
@@ -40,8 +43,9 @@ const useAcademicCalendarStore = create((set, get) => ({
       set({ events: res.data || [], isLoading: false })
       return { success: true, data: res.data }
     } catch (err) {
-      set({ isLoading: false, error: err.message })
-      return { success: false, message: err.message }
+      const msg = getErrMsg(err)
+      set({ isLoading: false, error: msg })
+      return { success: false, message: msg }
     }
   },
 
@@ -55,8 +59,9 @@ const useAcademicCalendarStore = create((set, get) => ({
       }))
       return { success: true, data: res.data }
     } catch (err) {
-      set({ isSaving: false, error: err.message })
-      return { success: false, message: err.message }
+      const msg = getErrMsg(err)
+      set({ isSaving: false, error: msg })
+      return { success: false, message: msg }
     }
   },
 
@@ -70,8 +75,9 @@ const useAcademicCalendarStore = create((set, get) => ({
       }))
       return { success: true, data: res.data }
     } catch (err) {
-      set({ isSaving: false, error: err.message })
-      return { success: false, message: err.message }
+      const msg = getErrMsg(err)
+      set({ isSaving: false, error: msg })
+      return { success: false, message: msg }
     }
   },
 
@@ -85,8 +91,9 @@ const useAcademicCalendarStore = create((set, get) => ({
       }))
       return { success: true }
     } catch (err) {
-      set({ isSaving: false, error: err.message })
-      return { success: false, message: err.message }
+      const msg = getErrMsg(err)
+      set({ isSaving: false, error: msg })
+      return { success: false, message: msg }
     }
   },
 
@@ -100,8 +107,9 @@ const useAcademicCalendarStore = create((set, get) => ({
       }))
       return { success: true, data: res.data }
     } catch (err) {
-      set({ isSaving: false, error: err.message })
-      return { success: false, message: err.message }
+      const msg = getErrMsg(err)
+      set({ isSaving: false, error: msg })
+      return { success: false, message: msg }
     }
   },
 

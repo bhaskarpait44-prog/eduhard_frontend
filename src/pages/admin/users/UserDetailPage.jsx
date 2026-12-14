@@ -1,16 +1,31 @@
-import { useEffect, useState } from 'react'
+import { createElement, useCallback, useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, Mail, Phone, ShieldCheck, KeyRound, ScrollText, UserRound,
-  CheckCircle2, AlertCircle, Copy, Save, Sparkles, Loader2, Shield
+  CheckCircle2, AlertCircle, Copy, Save, Sparkles, Loader2, Shield,
+  RefreshCw, ChevronLeft, ChevronRight
 } from 'lucide-react'
 import * as api from '@/api/userManagementApi'
+import { AUDIT_TABLE_LABELS } from '@/api/auditApi'
 import { ROUTES } from '@/constants/app'
 import usePageTitle from '@/hooks/usePageTitle'
 import useToast from '@/hooks/useToast'
 import { formatDate } from '@/utils/helpers'
+import { getDefaultPermissionsForRole } from '@/utils/permissions'
 import PermissionSelector from '@/components/admin/PermissionSelector'
 import Input from '@/components/ui/Input'
+import { OldValue, NewValue } from '@/components/ui/ValueDiff'
+import AuditDetailModal from '@/pages/audit/AuditDetailModal'
+
+const formatAuditTimestamp = (ts) => {
+  if (!ts) return '—'
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleString('en-IN', {
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  })
+}
 
 const ROLE_STYLES = {
   admin       : { label: 'Admin', color: 'var(--color-brand)', bg: 'color-mix(in srgb, var(--color-brand) 12%, var(--color-surface-raised))' },
@@ -23,11 +38,11 @@ const ROLE_STYLES = {
   staff       : { label: 'Staff', color: '#0369a1', bg: 'color-mix(in srgb, #0369a1 12%, var(--color-surface-raised))' },
 }
 
-const CredentialRow = ({ icon: Icon, label, value, onCopy }) => (
+const CredentialRow = ({ icon, label, value, onCopy }) => (
   <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-gray-50 border border-gray-100 dark:bg-slate-800 dark:border-slate-700">
     <div className="flex items-center gap-3">
       <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-slate-700 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
-        <Icon size={14} />
+        {icon && createElement(icon, { size: 14 })}
       </div>
       <div>
         <p className="text-[10px] font-bold uppercase tracking-widest text-gray-500 leading-none mb-1">{label}</p>
@@ -73,6 +88,7 @@ const UserDetailPage = () => {
   // Profile Tab form state
   const [editForm, setEditForm] = useState({
     name: '',
+    email: '',
     phone: '',
     employee_id: '',
     department: '',
@@ -96,10 +112,15 @@ const UserDetailPage = () => {
   // Audit Tab state
   const [auditLogs, setAuditLogs] = useState([])
   const [auditLoading, setAuditLoading] = useState(false)
+  const [auditScope, setAuditScope] = useState('target') // 'target' | 'actions'
+  const [auditPage, setAuditPage] = useState(1)
+  const [auditTotal, setAuditTotal] = useState(0)
+  const [auditTotalPages, setAuditTotalPages] = useState(1)
+  const [selectedAuditLog, setSelectedAuditLog] = useState(null)
 
   usePageTitle(user ? `Manage ${user.name}` : 'User Details')
 
-  const fetchUser = async () => {
+  const fetchUser = useCallback(async () => {
     setIsLoading(true)
     try {
       const response = await api.getUser(id)
@@ -107,6 +128,7 @@ const UserDetailPage = () => {
       setUser(u)
       setEditForm({
         name: u.name || '',
+        email: u.email || '',
         phone: u.phone || '',
         employee_id: u.employee_id || '',
         department: u.department || '',
@@ -125,39 +147,56 @@ const UserDetailPage = () => {
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [id, navigate, toastError])
 
-  const fetchAuditLogs = async () => {
+  const fetchAuditLogs = useCallback(async () => {
     setAuditLoading(true)
     try {
-      const response = await api.getUserAudit(id)
+      const response = await api.getUserAudit(id, {
+        scope: auditScope,
+        page: auditPage,
+        limit: 20,
+      })
       setAuditLogs(response.data?.logs || [])
+      setAuditTotal(response.data?.total ?? (response.data?.logs?.length || 0))
+      setAuditTotalPages(Math.max(Number(response.data?.totalPages) || 1, 1))
     } catch (e) {
       toastError(e.message || 'Failed to load audit logs')
     } finally {
       setAuditLoading(false)
     }
-  }
+  }, [id, auditScope, auditPage, toastError])
 
   useEffect(() => {
-    fetchUser()
-  }, [id])
+    const timer = setTimeout(() => {
+      fetchUser()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [fetchUser])
 
   useEffect(() => {
-    if (activeTab === 'audit') {
+    if (activeTab !== 'audit') return undefined
+    const timer = setTimeout(() => {
       fetchAuditLogs()
-    }
-  }, [activeTab])
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [activeTab, fetchAuditLogs])
 
   const handleProfileSave = async (e) => {
     e.preventDefault()
+    const trimmedEmail = String(editForm.email || '').trim().toLowerCase()
+    if (!trimmedEmail) {
+      toastError('Email address is required')
+      return
+    }
     setIsSaving(true)
     try {
-      await api.updateUser(id, editForm)
+      await api.updateUser(id, { ...editForm, email: trimmedEmail })
       toastSuccess('Profile updated successfully')
       fetchUser()
+      fetchAuditLogs()
     } catch (e) {
-      toastError(e.message || 'Failed to update profile')
+      toastError(e?.response?.data?.message || e.message || 'Failed to update profile')
     } finally {
       setIsSaving(false)
     }
@@ -169,6 +208,7 @@ const UserDetailPage = () => {
       await api.updateUserPermissions(id, { permission_names: permissionDraft })
       toastSuccess('Permissions updated successfully')
       fetchUser()
+      fetchAuditLogs()
     } catch (e) {
       toastError(e.message || 'Failed to update permissions')
     } finally {
@@ -192,6 +232,7 @@ const UserDetailPage = () => {
         toastSuccess('Password updated successfully')
         setTempPassword('')
       }
+      fetchAuditLogs()
     } catch (e) {
       toastError(e.message || 'Failed to reset password')
     } finally {
@@ -332,6 +373,17 @@ const UserDetailPage = () => {
                       required
                     />
                   </Field>
+                  <Field label="Email Address">
+                    <input
+                      type="email"
+                      className={inputClassName}
+                      style={baseInputStyle}
+                      value={editForm.email}
+                      onChange={e => setEditForm(prev => ({ ...prev, email: e.target.value }))}
+                      placeholder="user@school.edu"
+                      required
+                    />
+                  </Field>
                   <Field label="Phone">
                     <input
                       className={inputClassName}
@@ -340,8 +392,6 @@ const UserDetailPage = () => {
                       onChange={e => setEditForm(prev => ({ ...prev, phone: e.target.value }))}
                     />
                   </Field>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Employee / Admission ID">
                     <input
                       className={inputClassName}
@@ -350,6 +400,8 @@ const UserDetailPage = () => {
                       onChange={e => setEditForm(prev => ({ ...prev, employee_id: e.target.value }))}
                     />
                   </Field>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Department">
                     <input
                       className={inputClassName}
@@ -358,8 +410,6 @@ const UserDetailPage = () => {
                       onChange={e => setEditForm(prev => ({ ...prev, department: e.target.value }))}
                     />
                   </Field>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Designation">
                     <input
                       className={inputClassName}
@@ -368,6 +418,8 @@ const UserDetailPage = () => {
                       onChange={e => setEditForm(prev => ({ ...prev, designation: e.target.value }))}
                     />
                   </Field>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Field label="Gender">
                     <select
                       className={inputClassName}
@@ -443,14 +495,24 @@ const UserDetailPage = () => {
                     Admin Role Has Full Bypass
                   </span>
                 ) : (
-                  <button
-                    onClick={handlePermissionsSave}
-                    disabled={isSaving}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors disabled:opacity-50"
-                  >
-                    {isSaving ? <Loader2 className="animate-spin" size={12} /> : <Save size={12} />}
-                    Save Permissions
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPermissionDraft(getDefaultPermissionsForRole(user.role))}
+                      disabled={isSaving}
+                      className="px-3 py-2 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 rounded-xl transition-colors disabled:opacity-50"
+                    >
+                      Reset to defaults ({getDefaultPermissionsForRole(user.role).length})
+                    </button>
+                    <button
+                      onClick={handlePermissionsSave}
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors disabled:opacity-50"
+                    >
+                      {isSaving ? <Loader2 className="animate-spin" size={12} /> : <Save size={12} />}
+                      Save Permissions
+                    </button>
+                  </div>
                 )}
               </div>
               <div className="p-6">
@@ -543,9 +605,52 @@ const UserDetailPage = () => {
 
           {activeTab === 'audit' && (
             <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden dark:bg-slate-800 dark:border-slate-700">
-              <div className="px-6 py-4 border-b border-gray-50 dark:border-slate-700/50 bg-gray-50/35 dark:bg-slate-700/20">
-                <h3 className="text-sm font-bold text-gray-900 dark:text-white uppercase tracking-wider">Account Audit Logs</h3>
-                <p className="text-[11px] text-gray-500">Chronological history of edits made to this account profile</p>
+              <div className="px-6 py-4 border-b border-gray-50 dark:border-slate-700/50 bg-gray-50/35 dark:bg-slate-700/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-gray-900 dark:text-white uppercase tracking-wider">
+                    {auditScope === 'target' ? 'Account Change History' : 'System Actions By This User'}
+                  </h3>
+                  <p className="text-[11px] text-gray-500">
+                    {auditScope === 'target'
+                      ? `Edits made to this account profile (${auditTotal} record${auditTotal === 1 ? '' : 's'})`
+                      : `Actions performed across school modules (${auditTotal} record${auditTotal === 1 ? '' : 's'})`}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex p-1 rounded-xl bg-gray-100 dark:bg-slate-900/60 border border-gray-200 dark:border-slate-700">
+                    <button
+                      type="button"
+                      onClick={() => { setAuditScope('target'); setAuditPage(1) }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        auditScope === 'target'
+                          ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm'
+                          : 'text-gray-500 hover:text-gray-700'
+                      }`}
+                    >
+                      Account Changes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setAuditScope('actions'); setAuditPage(1) }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        auditScope === 'actions'
+                          ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm'
+                          : 'text-gray-500 hover:text-gray-700'
+                      }`}
+                    >
+                      Actions By User
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fetchAuditLogs}
+                    disabled={auditLoading}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-gray-200 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-700/40"
+                  >
+                    <RefreshCw size={12} className={auditLoading ? 'animate-spin' : ''} />
+                    Refresh
+                  </button>
+                </div>
               </div>
               <div className="p-6">
                 {auditLoading ? (
@@ -554,35 +659,88 @@ const UserDetailPage = () => {
                     <p className="text-xs text-gray-400 font-medium">Fetching history log...</p>
                   </div>
                 ) : auditLogs.length === 0 ? (
-                  <p className="text-sm text-gray-400 text-center py-8 font-medium">No audit entries found for this user.</p>
+                  <p className="text-sm text-gray-400 text-center py-8 font-medium">
+                    {auditScope === 'target'
+                      ? 'No account profile edits recorded for this user yet.'
+                      : 'This user has not recorded any system actions yet.'}
+                  </p>
                 ) : (
-                  <div className="space-y-4 max-h-[500px] overflow-y-auto pr-2">
+                  <div className="space-y-3">
                     {auditLogs.map(log => (
                       <div
                         key={log.id}
-                        className="p-4 rounded-2xl bg-gray-50 border border-gray-100 dark:bg-slate-800/40 dark:border-slate-700"
+                        onClick={() => setSelectedAuditLog(log)}
+                        className="p-4 rounded-2xl bg-gray-50 border border-gray-100 dark:bg-slate-800/40 dark:border-slate-700 hover:border-indigo-300 transition-colors cursor-pointer"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wider">
-                            Field: <span className="text-indigo-600 dark:text-indigo-400">{log.field_name}</span>
-                          </p>
-                          <p className="text-[11px] text-gray-400 font-medium">
-                            {formatDate(log.created_at, 'long')}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {auditScope === 'actions' && (
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
+                                {AUDIT_TABLE_LABELS[log.table_name] || log.table_name} #{log.record_id}
+                              </span>
+                            )}
+                            <p className="text-xs font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wider">
+                              Field: <span className="text-indigo-600 dark:text-indigo-400">{log.field_name}</span>
+                            </p>
+                          </div>
+                          <p className="text-[11px] text-gray-400 font-medium font-mono">
+                            {formatAuditTimestamp(log.created_at)}
                           </p>
                         </div>
-                        <p className="text-sm mt-2 text-gray-600 dark:text-gray-300 font-mono">
-                          {`${log.old_value || 'Empty'} → ${log.new_value || 'Empty'}`}
-                        </p>
-                        <p className="text-[10px] mt-2 text-gray-400 font-semibold uppercase tracking-wider">
-                          Modified by: {log.changed_by_name || 'System / Admin'}
-                        </p>
+
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                          <OldValue value={log.old_value ?? ''} />
+                          <span className="text-gray-400 font-bold">→</span>
+                          <NewValue value={log.new_value ?? ''} />
+                        </div>
+
+                        {log.reason && (
+                          <p className="text-xs italic text-gray-500 mt-2">
+                            Reason: "{log.reason}"
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-[10px] text-gray-400 font-semibold uppercase tracking-wider">
+                          <span>Modified by: {log.changed_by_name || 'System / Admin'}</span>
+                          {log.ip_address && <span className="font-mono">IP: {log.ip_address}</span>}
+                        </div>
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {auditTotalPages > 1 && (
+                  <div className="flex items-center justify-center gap-3 mt-5 pt-4 border-t border-gray-100 dark:border-slate-700">
+                    <button
+                      type="button"
+                      disabled={auditPage <= 1 || auditLoading}
+                      onClick={() => setAuditPage(p => Math.max(1, p - 1))}
+                      className="p-2 rounded-xl border border-gray-200 dark:border-slate-700 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-slate-700"
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <span className="text-xs font-semibold text-gray-500">
+                      Page {auditPage} of {auditTotalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={auditPage >= auditTotalPages || auditLoading}
+                      onClick={() => setAuditPage(p => p + 1)}
+                      className="p-2 rounded-xl border border-gray-200 dark:border-slate-700 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-slate-700"
+                    >
+                      <ChevronRight size={14} />
+                    </button>
                   </div>
                 )}
               </div>
             </div>
           )}
+
+          <AuditDetailModal
+            open={Boolean(selectedAuditLog)}
+            log={selectedAuditLog}
+            onClose={() => setSelectedAuditLog(null)}
+          />
         </div>
       </div>
     </div>

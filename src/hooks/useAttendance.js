@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import * as teacherApi from '@/api/teacherApi'
 
-const todayString = () => new Date().toISOString().slice(0, 10)
+const todayString = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const getErrMsg = (err, fallback) =>
+  err?.response?.data?.message || err?.message || fallback
 
 const useAttendance = () => {
   const [assignments, setAssignments] = useState([])
@@ -102,87 +108,45 @@ const useAttendance = () => {
     })
   ), [assignments, sectionStatusMap])
 
-  const findClassTeacherAssignment = useCallback((classId, sectionId) => (
-    classTeacherAssignments.find((item) =>
-      String(item.class_id) === String(classId) &&
-      String(item.section_id) === String(sectionId)
-    )
-  ), [classTeacherAssignments])
-
   const loadStudents = useCallback(async (payload) => {
     setLoadingStudents(true)
     setStudentPayload(null)
     setStudentError(null)
     try {
-      const assignment = findClassTeacherAssignment(payload?.class_id, payload?.section_id)
-
-      const buildFallbackData = async (baseData = null) => {
-        if (!assignment?.id) return baseData
-
-        const fallbackRes = await teacherApi.getTeacherMyClassOverview(assignment.id)
-        const fallbackStudents = fallbackRes?.data?.students || []
-        if (fallbackStudents.length === 0) return baseData
-
-        return {
-          ...(baseData || {}),
-          access: { allowed: true, isClassTeacher: true, isSubjectTeacher: false },
-          date: payload?.date || todayString(),
-          class_id: Number(payload.class_id),
-          section_id: Number(payload.section_id),
-          subject_id: null,
-          is_holiday: baseData?.is_holiday || false,
-          holiday: baseData?.holiday || null,
-          already_marked: baseData?.already_marked || false,
-          requires_reason: baseData?.requires_reason || (payload?.date || todayString()) < todayString(),
-          students: fallbackStudents.map((student) => ({
-            enrollment_id: student.enrollment_id,
-            roll_number: student.roll_number,
-            student_id: student.student_id,
-            first_name: student.first_name,
-            last_name: student.last_name,
-            photo_path: null,
-            attendance_id: null,
-            status: 'present',
-            override_reason: null,
-          })),
-        }
-      }
-
-      let data = null
-
-      try {
-        const res = await teacherApi.getTeacherAttendanceStudents(payload)
-        const apiData = res?.data || null
-        
-        if ((apiData?.students || []).length > 0) {
-          data = apiData
-        } else {
-          data = await buildFallbackData(apiData)
-        }
-      } catch (error) {
-        data = await buildFallbackData(null)
-        if (!data) throw error
-      }
-
+      const res = await teacherApi.getTeacherAttendanceStudents(payload)
+      const data = res?.data || null
       setStudentPayload(data)
       return data
     } catch (err) {
-      setStudentError(err?.message || 'Failed to load students.')
-      throw err
+      const msg = getErrMsg(err, 'Failed to load students.')
+      setStudentError(msg)
+      throw new Error(msg)
     } finally {
       setLoadingStudents(false)
     }
-  }, [findClassTeacherAssignment])
+  }, [])
+
+  const refreshAttendanceStatus = useCallback(async () => {
+    try {
+      const res = await teacherApi.getTeacherAttendanceStatus()
+      setAttendanceStatus(res?.data?.classes || [])
+    } catch (_) {
+      // Ignore background refresh error
+    }
+  }, [])
 
   const submitAttendance = useCallback(async (payload) => {
     setSavingAttendance(true)
     try {
       const res = await teacherApi.bulkMarkTeacherAttendance(payload)
+      refreshAttendanceStatus()
       return res?.data
+    } catch (err) {
+      throw new Error(getErrMsg(err, 'Failed to save attendance.'))
     } finally {
       setSavingAttendance(false)
     }
-  }, [])
+  }, [refreshAttendanceStatus])
 
   const loadRegister = useCallback(async (params) => {
     setLoadingRegister(true)
@@ -194,7 +158,7 @@ const useAttendance = () => {
       return data
     } catch (err) {
       setRegisterData(null)
-      throw err
+      throw new Error(getErrMsg(err, 'Failed to load attendance register.'))
     } finally {
       setLoadingRegister(false)
     }
@@ -222,6 +186,8 @@ const useAttendance = () => {
 
       setReportData(data)
       return data
+    } catch (err) {
+      throw new Error(getErrMsg(err, 'Failed to load attendance reports.'))
     } finally {
       setLoadingReports(false)
     }
@@ -246,6 +212,7 @@ const useAttendance = () => {
     registerData,
     loadingRegister,
     loadRegister,
+    refreshAttendanceStatus,
     reportData,
     loadingReports,
     loadReports,

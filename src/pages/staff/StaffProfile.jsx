@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import usePageTitle from '@/hooks/usePageTitle'
 import axios from '@/api/axios'
 import { formatDate } from '@/utils/helpers'
@@ -14,20 +14,24 @@ const StaffProfile = () => {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    fetchProfile()
-  }, [])
-
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
     try {
       const { data } = await axios.get('/auth/me')
-      setProfile(data)
+      setProfile(data?.user || data)
     } catch (err) {
       console.error('Failed to fetch profile', err)
+      toastError(err.message || 'Failed to fetch profile')
     } finally {
       setLoading(false)
     }
-  }
+  }, [toastError])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchProfile()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [fetchProfile])
 
   const handlePasswordChange = async (e) => {
     e.preventDefault()
@@ -50,7 +54,7 @@ const StaffProfile = () => {
       toastSuccess('Password changed successfully')
       setPasswords({ currentPassword: '', newPassword: '', confirmPassword: '' })
     } catch (err) {
-      toastError(err.response?.data?.message || 'Failed to change password')
+      toastError(err.message || 'Failed to change password')
     } finally {
       setSaving(false)
     }

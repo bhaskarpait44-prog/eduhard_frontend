@@ -27,7 +27,7 @@ const CredentialRow = ({ label, value, onCopy }) => (
   </div>
 )
 
-const StepSuccess = ({ student, onViewStudent, onAdmitAnother }) => {
+const StepSuccess = ({ student, onViewStudent, onAdmitAnother, canViewStudent = true }) => {
   const [copiedField, setCopiedField] = useState('')
   const [isDownloading, setIsDownloading] = useState(false)
   const credentials = student?.login_credentials || {}
@@ -99,7 +99,7 @@ const StepSuccess = ({ student, onViewStudent, onAdmitAnother }) => {
             onCopy={(value) => handleCopy(value, 'student email')}
           />
           <CredentialRow
-            label="Auto-Generated Password"
+            label="Initial Password"
             value={credentials.student?.password}
             onCopy={(value) => handleCopy(value, 'student password')}
           />
@@ -145,7 +145,9 @@ const StepSuccess = ({ student, onViewStudent, onAdmitAnother }) => {
       </div>
 
       <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-        <Button icon={Eye} onClick={onViewStudent}>View Profile</Button>
+        {canViewStudent && (
+          <Button icon={Eye} onClick={onViewStudent}>View Profile</Button>
+        )}
         <Button variant="secondary" icon={FileDown} onClick={downloadPDF} loading={isDownloading}>
           Download Form (PDF)
         </Button>

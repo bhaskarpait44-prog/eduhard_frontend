@@ -1,4 +1,5 @@
 // src/components/ui/Button.jsx
+import { isValidElement } from 'react'
 import { Loader2 } from 'lucide-react'
 import { cn } from '@/utils/helpers'
 
@@ -67,6 +68,14 @@ const Button = ({
     }
   }
 
+  const iconSize = size === 'xs' || size === 'sm' ? 13 : 15
+  const renderIconNode = (node) => {
+    if (!node) return null
+    if (isValidElement(node)) return node
+    const Comp = node
+    return <Comp size={iconSize} className="shrink-0" />
+  }
+
   return (
     <button
       type={type}
@@ -86,14 +95,11 @@ const Button = ({
       {...props}
     >
       {loading ? (
-        <Loader2 size={size === 'xs' || size === 'sm' ? 13 : 15} className="animate-spin-fast shrink-0" />
-      ) : Icon ? (
-
-        <Icon size={size === 'xs' || size === 'sm' ? 13 : 15} className="shrink-0" />
-      ) : null}
+        <Loader2 size={iconSize} className="animate-spin-fast shrink-0" />
+      ) : Icon ? renderIconNode(Icon) : null}
       {children}
       {iconRight && !loading && (
-        <span className="shrink-0">{iconRight}</span>
+        <span className="shrink-0">{renderIconNode(iconRight)}</span>
       )}
     </button>
   )

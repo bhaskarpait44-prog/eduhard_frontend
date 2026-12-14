@@ -49,8 +49,8 @@ export const toggleClassActive = (id) =>
   api.patch(`/classes/${id}/toggle`)
 
 // ── Sections ──────────────────────────────────────────────────────────────
-export const getSections = (classId) =>
-  api.get(`/classes/${classId}/sections`)
+export const getSections = (classId, params = {}) =>
+  api.get(`/classes/${classId}/sections`, { params })
 
 export const createSection = (classId, data) =>
   api.post(`/classes/${classId}/sections`, data)

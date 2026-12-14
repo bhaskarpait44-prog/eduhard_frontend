@@ -10,8 +10,8 @@ import Modal from '@/components/ui/Modal'
 import Button from '@/components/ui/Button'
 import Input from '@/components/ui/Input'
 import Select from '@/components/ui/Select'
-import { toast } from 'react-hot-toast'
-import { format, parseISO } from 'date-fns'
+import useToast from '@/hooks/useToast'
+import { format, isValid } from 'date-fns'
 
 const schema = z.object({
   title: z.string().min(3, 'Title is too short').max(200),
@@ -65,9 +65,10 @@ const PRESET_COLORS = [
   '#7c3aed', '#db2777', '#0891b2', '#64748b'
 ]
 
-const EventFormModal = ({ isOpen, onClose, event, sessionId }) => {
+const EventFormModal = ({ isOpen, onClose, event, sessionId, defaultDate }) => {
   const { createEvent, updateEvent, isSaving, events } = useAcademicCalendarStore()
   const { classes, fetchClasses } = useClasses()
+  const { toastSuccess, toastError } = useToast()
   const [showAdvanced, setShowAdvanced] = useState(false)
 
   const {
@@ -124,18 +125,24 @@ const EventFormModal = ({ isOpen, onClose, event, sessionId }) => {
           color: event.color || '#2563eb'
         })
       } else {
+        const initialDateObj = defaultDate instanceof Date && isValid(defaultDate)
+          ? defaultDate
+          : (typeof defaultDate === 'string' && defaultDate ? new Date(`${defaultDate.slice(0, 10)}T00:00:00`) : new Date())
+        const initialDate = isValid(initialDateObj)
+          ? format(initialDateObj, 'yyyy-MM-dd')
+          : format(new Date(), 'yyyy-MM-dd')
         reset({
           is_all_day: true,
           audience: 'everyone',
           is_published: false,
           notify_on_publish: false,
           color: '#2563eb',
-          start_date: format(new Date(), 'yyyy-MM-dd'),
-          end_date: format(new Date(), 'yyyy-MM-dd'),
+          start_date: initialDate,
+          end_date: initialDate,
         })
       }
     }
-  }, [isOpen, event, reset])
+  }, [isOpen, event, defaultDate, reset, fetchClasses])
 
   const onSubmit = async (data) => {
     const payload = {
@@ -151,10 +158,10 @@ const EventFormModal = ({ isOpen, onClose, event, sessionId }) => {
       : await createEvent(payload)
 
     if (res.success) {
-      toast.success(event ? 'Event updated' : 'Event created')
+      toastSuccess(event ? 'Event updated successfully' : 'Event created successfully')
       onClose()
     } else {
-      toast.error(res.message)
+      toastError(res.message || 'Failed to save event')
     }
   }
 

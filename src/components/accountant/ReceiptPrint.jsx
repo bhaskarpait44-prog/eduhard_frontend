@@ -10,7 +10,16 @@ const handlePrint = () => {
 }
 
 // Common styling for both copies
-const ReceiptContent = ({ copyType, school, receipt }) => (
+const ReceiptContent = ({ copyType, school, receipt }) => {
+  const lineItems = Array.isArray(receipt.items) && receipt.items.length > 0
+    ? receipt.items
+    : [{
+        head_name: receipt.fee_name || 'Academic Fee Payment',
+        due_date: receipt.due_date,
+        amount: receipt.amount,
+      }]
+
+  return (
   <div className="print-copy-container bg-white text-slate-900 p-8 border border-slate-200 rounded-lg shadow-sm print:shadow-none print:border-none print:p-0 mb-8 last:mb-0 relative overflow-hidden">
     {/* Watermark */}
     {school.name && (
@@ -81,6 +90,16 @@ const ReceiptContent = ({ copyType, school, receipt }) => (
               Ref: <span className="text-slate-700 font-bold font-mono">{receipt.transaction_ref}</span>
             </p>
           )}
+          {receipt.bank_name && (
+            <p className="text-[11px] font-medium text-slate-500">
+              Bank: <span className="text-slate-700 font-bold">{receipt.bank_name}</span>
+            </p>
+          )}
+          {receipt.upi_id && (
+            <p className="text-[11px] font-medium text-slate-500">
+              UPI: <span className="text-slate-700 font-bold font-mono">{receipt.upi_id}</span>
+            </p>
+          )}
         </div>
       </div>
     </div>
@@ -94,17 +113,22 @@ const ReceiptContent = ({ copyType, school, receipt }) => (
         </tr>
       </thead>
       <tbody>
-        <tr className="border-b border-slate-100">
-          <td className="py-4 px-3">
-            <p className="text-[11px] font-bold text-slate-900">
-              {receipt.fee_name || 'Academic Fee Payment'} {receipt.due_date ? `(${getFeeMonthLabel(receipt.due_date)})` : ''}
-            </p>
-            <p className="text-[9px] text-slate-400 mt-0.5">Payment received towards student fee account</p>
-          </td>
-          <td className="py-4 px-3 text-right">
-            <span className="text-[11px] font-black text-slate-900">{formatCurrency(receipt.amount)}</span>
-          </td>
-        </tr>
+        {lineItems.map((item, idx) => (
+          <tr key={`${item.invoice_id || item.head_name}-${idx}`} className="border-b border-slate-100">
+            <td className="py-4 px-3">
+              <p className="text-[11px] font-bold text-slate-900">
+                {item.head_name || 'Academic Fee Payment'}{' '}
+                {item.due_date ? `(${getFeeMonthLabel(item.due_date)})` : ''}
+              </p>
+              <p className="text-[9px] text-slate-400 mt-0.5">
+                {item.receipt_no ? `Receipt #${item.receipt_no}` : 'Payment received towards student fee account'}
+              </p>
+            </td>
+            <td className="py-4 px-3 text-right">
+              <span className="text-[11px] font-black text-slate-900">{formatCurrency(item.amount)}</span>
+            </td>
+          </tr>
+        ))}
       </tbody>
       <tfoot>
         <tr>
@@ -138,11 +162,16 @@ const ReceiptContent = ({ copyType, school, receipt }) => (
            </div>
         </div>
         <p className="text-[9px] font-bold text-slate-900 uppercase">Authorized Signatory</p>
-        <p className="text-[7px] text-slate-400 uppercase tracking-widest mt-0.5">Academic Year 2023-24</p>
+        {receipt.session_name && (
+          <p className="text-[7px] text-slate-400 uppercase tracking-widest mt-0.5">
+            Academic Year {receipt.session_name}
+          </p>
+        )}
       </div>
     </div>
   </div>
-)
+  )
+}
 
 /**
  * Professional Fee Receipt Template

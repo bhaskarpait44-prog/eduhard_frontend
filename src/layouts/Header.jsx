@@ -10,6 +10,7 @@ import useAuthStore from '@/store/authStore'
 import useSessionStore from '@/store/sessionStore'
 import useToast from '@/hooks/useToast'
 import { ROUTES, ROLES } from '@/constants/app'
+import { hasPermission } from '@/utils/permissions'
 import { cn, getInitials } from '@/utils/helpers'
 import * as adminTeacherControlApi from '@/api/adminTeacherControlApi'
 import * as teacherApi from '@/api/teacherApi'
@@ -61,6 +62,7 @@ const Header = ({ onMenuClick }) => {
   const isTeacherUser    = user?.role === ROLES.TEACHER
   const isAccountantUser = user?.role === ROLES.ACCOUNTANT
   const isReceptionistUser = user?.role === ROLES.RECEPTIONIST
+  const canViewReceptionistNotices = hasPermission(user, 'notices.view')
   const isStudentUser    = user?.role === ROLES.STUDENT
   const isLibrarianUser  = user?.role === ROLES.LIBRARIAN
   const unreadCount      = notifications.reduce((sum, item) => sum + Number(item.count || 0), 0)
@@ -251,10 +253,12 @@ const Header = ({ onMenuClick }) => {
 
         if (isReceptionistUser) {
           let notices = [];
-          try {
-            const res = await noticesApi.getReceptionistNotices();
-            notices = Array.isArray(res?.data?.notices) ? res.data.notices : [];
-          } catch (e) { console.error('Failed to load receptionist notices for header', e); }
+          if (canViewReceptionistNotices) {
+            try {
+              const res = await noticesApi.getReceptionistNotices();
+              notices = Array.isArray(res?.data?.notices) ? res.data.notices : [];
+            } catch (e) { console.error('Failed to load receptionist notices for header', e); }
+          }
 
           if (!active) return
 
@@ -263,11 +267,11 @@ const Header = ({ onMenuClick }) => {
             .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
             .slice(0, 5)
             .map(item => ({
-              id          : `receptionist-notice-${item.id}`,
+              id          : `receptionist-notice-${item.source || 'unified'}-${item.id}`,
               title       : item.title || 'New notice',
               description : [item.priority, item.posted_by_name].filter(Boolean).join(' | ') || 'A notice is waiting in your notice board.',
               count       : 1,
-              route       : (item.title?.startsWith('New Event:') || item.title?.includes('New Event:')) ? ROUTES.ACADEMIC_CALENDAR : ROUTES.RECEPTIONIST_NOTICES,
+              route       : (item.title?.startsWith('New Event:') || item.title?.includes('New Event:')) ? ROUTES.RECEPTIONIST_ACADEMIC_CALENDAR : ROUTES.RECEPTIONIST_NOTICES,
               source      : item.source || 'unified',
             }))
 
@@ -370,7 +374,7 @@ const Header = ({ onMenuClick }) => {
     loadNotifications()
     const timer = window.setInterval(loadNotifications, 30_000)
     return () => { active = false; window.clearInterval(timer) }
-  }, [isAdminUser, isStudentUser, isTeacherUser, isAccountantUser, isReceptionistUser, isLibrarianUser, dismissedUpiCount, dismissedUpiRequestIds])
+  }, [isAdminUser, isStudentUser, isTeacherUser, isAccountantUser, isReceptionistUser, isLibrarianUser, canViewReceptionistNotices, dismissedUpiCount, dismissedUpiRequestIds])
 
   const handleNotificationClick = async (item) => {
     setNotifOpen(false)

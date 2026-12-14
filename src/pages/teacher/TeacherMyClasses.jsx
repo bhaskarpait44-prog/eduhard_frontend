@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  BookOpenCheck, BookOpen, ClipboardCheck, CheckCircle2,
+  AlertTriangle, BookOpenCheck, BookOpen, ClipboardCheck, CheckCircle2,
   Layers, RefreshCw, School2, UserCheck, Users, XCircle,
 } from 'lucide-react'
 import * as teacherApi from '@/api/teacherApi'
+import PageHeader from '@/components/ui/PageHeader'
 import Badge from '@/components/ui/Badge'
 import EmptyState from '@/components/ui/EmptyState'
 import Button from '@/components/ui/Button'
@@ -21,19 +22,24 @@ const TeacherMyClasses = () => {
   const { toastError } = useToast()
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [payload, setPayload] = useState({ my_class: [], subject_classes: [] })
+  const [error, setError] = useState(null)
+  const [payload, setPayload] = useState({ session: null, my_class: [], subject_classes: [] })
 
   const loadClasses = async (silent = false) => {
     if (silent) setRefreshing(true)
     else setLoading(true)
+    setError(null)
     try {
       const res = await teacherApi.getTeacherMyClasses()
       setPayload({
+        session: res?.data?.session || null,
         my_class: res?.data?.my_class || [],
         subject_classes: res?.data?.subject_classes || [],
       })
-    } catch (error) {
-      toastError(error?.response?.data?.message || 'Unable to load assigned classes.')
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Unable to load assigned classes.'
+      setError(msg)
+      toastError(msg)
     } finally {
       if (silent) setRefreshing(false)
       else setLoading(false)
@@ -50,7 +56,12 @@ const TeacherMyClasses = () => {
     subjectAssignments.forEach((a) => {
       const key = `${a.class_id}:${a.section_id}`
       if (!map.has(key)) map.set(key, [])
-      if (a.subject_id) map.get(key).push({ id: a.subject_id, name: a.subject_name, code: a.subject_code })
+      if (a.subject_id) {
+        const list = map.get(key)
+        if (!list.some((s) => Number(s.id) === Number(a.subject_id))) {
+          list.push({ id: a.subject_id, name: a.subject_name, code: a.subject_code })
+        }
+      }
     })
     return map
   }, [subjectAssignments])
@@ -67,7 +78,12 @@ const TeacherMyClasses = () => {
     subjectAssignments.forEach((a) => {
       const key = `${a.class_id}:${a.section_id}`
       if (!map.has(key)) map.set(key, { ...a, subjects: [] })
-      if (a.subject_id) map.get(key).subjects.push({ id: a.subject_id, name: a.subject_name, code: a.subject_code })
+      if (a.subject_id) {
+        const list = map.get(key).subjects
+        if (!list.some((s) => Number(s.id) === Number(a.subject_id))) {
+          list.push({ id: a.subject_id, name: a.subject_name, code: a.subject_code })
+        }
+      }
     })
     return [...map.values()].sort((a, b) => {
       const cc = String(a.class_name || '').localeCompare(String(b.class_name || ''))
@@ -75,30 +91,65 @@ const TeacherMyClasses = () => {
     })
   }, [subjectAssignments])
 
-  const summary = useMemo(() => ({
-    totalSections: myClassAssignments.length + subjectSections.length,
-    classTeacherSections: myClassAssignments.length,
-    subjectTeacherSections: subjectSections.length,
-    totalSubjects: subjectAssignments.length,
-  }), [myClassAssignments.length, subjectSections.length, subjectAssignments.length])
+  const summary = useMemo(() => {
+    const uniqueSections = new Set([
+      ...myClassAssignments.map((a) => `${a.class_id}:${a.section_id}`),
+      ...subjectSections.map((a) => `${a.class_id}:${a.section_id}`),
+    ])
+    const uniqueSubjects = new Set(
+      subjectAssignments
+        .filter((a) => a.subject_id)
+        .map((a) => `${a.class_id}:${a.section_id}:${a.subject_id}`),
+    )
+    return {
+      totalSections: uniqueSections.size,
+      classTeacherSections: myClassAssignments.length,
+      subjectTeacherSections: subjectSections.length,
+      totalSubjects: uniqueSubjects.size,
+    }
+  }, [myClassAssignments, subjectSections, subjectAssignments])
 
   const hasAssignments = summary.totalSections > 0
 
   return (
-    <div className="max-w-[1400px] mx-auto space-y-8 pb-12">
+    <div className="max-w-[1400px] mx-auto space-y-6 pb-12">
 
       {/* ── Page header ─────────────────────────────────────────────────── */}
-      <div className="flex justify-end">
-        <Button
-          variant="secondary"
-          icon={RefreshCw}
-          loading={refreshing}
-          onClick={() => loadClasses(true)}
-          size="sm"
+      <PageHeader
+        title="My Classes"
+        subtitle="Sections and subjects assigned to you for the active academic session"
+        action={
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {payload.session?.name && (
+              <Badge variant="blue">Active Session: {payload.session.name}</Badge>
+            )}
+            <Button
+              variant="secondary"
+              icon={RefreshCw}
+              loading={refreshing}
+              onClick={() => loadClasses(true)}
+              size="sm"
+            >
+              Refresh
+            </Button>
+          </div>
+        }
+      />
+
+      {error && (
+        <div
+          className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
+          style={{ backgroundColor: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
         >
-          Refresh
-        </Button>
-      </div>
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={16} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button size="xs" variant="secondary" onClick={() => loadClasses()}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* ── Summary stats ───────────────────────────────────────────────── */}
       <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -238,6 +289,15 @@ const AssignmentCard = ({ assignment, variant, navigate }) => {
       },
     })
 
+  const openHomework = () =>
+    navigate(ROUTES.TEACHER_HOMEWORK, {
+      state: {
+        class_id: String(assignment.class_id),
+        section_id: String(assignment.section_id),
+        subject_id: assignment.subjects?.length ? String(assignment.subjects[0].id) : '',
+      },
+    })
+
   const roleColor = isClassTeacher ? '#00bc7d' : '#0284c7'
 
   return (
@@ -333,20 +393,29 @@ const AssignmentCard = ({ assignment, variant, navigate }) => {
 
         {/* ── Actions ── */}
         <div className="flex flex-wrap gap-2">
-          <ActionBtn
-            icon={ClipboardCheck}
-            label="Mark attendance"
-            onClick={openAttendance}
-            disabled={!canMarkAttendance}
-            color="#00bc7d"
-            primary
-          />
-          {!isClassTeacher && (
+          {canMarkAttendance && (
+            <ActionBtn
+              icon={ClipboardCheck}
+              label="Mark attendance"
+              onClick={openAttendance}
+              color="#00bc7d"
+              primary
+            />
+          )}
+          {canEnterMarks && (
             <ActionBtn
               icon={BookOpenCheck}
               label="Enter marks"
               onClick={openMarks}
-              disabled={!canEnterMarks}
+              color="#0284c7"
+              primary={!canMarkAttendance}
+            />
+          )}
+          {canEnterMarks && (
+            <ActionBtn
+              icon={BookOpen}
+              label="Homework"
+              onClick={openHomework}
               color="#0284c7"
             />
           )}

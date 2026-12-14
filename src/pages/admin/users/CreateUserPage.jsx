@@ -18,7 +18,7 @@ import Modal from '@/components/ui/Modal'
 import Input from '@/components/ui/Input'
 import { createUserSchema } from '@/utils/validations'
 
-const ROLES = ['admin', 'teacher', 'accountant', 'librarian', 'staff', 'receptionist', 'parent']
+const ROLES = ['admin', 'teacher', 'accountant', 'librarian', 'receptionist', 'parent']
 
 const Field = ({ label, error, children, required, hint, icon: Icon }) => (
   <div className="flex flex-col gap-1.5">

@@ -42,10 +42,12 @@ export const getDefaulters = (params) => api.get('/accountant/defaulters', { par
 export const downloadDefaultersPdf = (params) => api.get('/accountant/defaulters/download', { params, responseType: 'blob' })
 export const sendReminder = (data) => api.post('/accountant/defaulters/remind', data)
 export const sendReminderBulk = (data) => api.post('/accountant/defaulters/remind-bulk', data)
+export const getDefaulterReminders = (params) => api.get('/accountant/defaulters/reminders', { params })
 
 export const getAccountantNotices = (params) => api.get('/notices/accountant', { params })
 export const getAccountantPortalNotices = (params) => api.get('/notices/accountant-portal', { params })
 export const createAccountantNotice = (data) => api.post('/notices/accountant', data)
+export const deleteAccountantNotice = (id) => api.delete(`/notices/accountant/${id}`)
 export const markAccountantPortalNoticeRead = (id, source = 'unified') => api.post(`/notices/accountant-portal/${id}/read?source=${source}`)  // BUG-06: added source param
 
 export const getConcessions = (params) => api.get('/accountant/concessions', { params })

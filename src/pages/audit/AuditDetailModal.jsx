@@ -10,6 +10,9 @@ const TABLE_ROUTE_MAP = {
   students         : ROUTES.STUDENTS,
   student_profiles : ROUTES.STUDENTS,
   student_results  : ROUTES.STUDENTS,
+  classes          : ROUTES.CLASSES,
+  sessions         : ROUTES.SESSIONS,
+  teachers         : ROUTES.TEACHERS,
 }
 
 const formatTs = (ts) => {

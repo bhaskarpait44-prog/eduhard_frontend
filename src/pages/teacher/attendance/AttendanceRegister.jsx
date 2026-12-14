@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Download, FileSpreadsheet, ChevronLeft, ChevronRight, CalendarDays, History } from 'lucide-react'
+import { AlertTriangle, ChevronLeft, ChevronRight, Download, Table2 } from 'lucide-react'
 import usePageTitle from '@/hooks/usePageTitle'
 import useToast from '@/hooks/useToast'
 import useAttendance from '@/hooks/useAttendance'
+import PageHeader from '@/components/ui/PageHeader'
+import EmptyState from '@/components/ui/EmptyState'
 import Select from '@/components/ui/Select'
 import Button from '@/components/ui/Button'
+import Badge from '@/components/ui/Badge'
 import AttendanceGrid from '@/components/teacher/AttendanceGrid'
 import { downloadAttendanceRegisterPdf } from '@/api/attendanceApi'
 import useSessionStore from '@/store/sessionStore'
@@ -25,11 +28,8 @@ const AttendanceRegister = () => {
     const d = new Date()
     return `${d.getMonth() + 1}:${d.getFullYear()}`
   })
-  const [month, year] = useMemo(() => {
-    if (!monthYear) return ['', '']
-    return monthYear.split(':')
-  }, [monthYear])
   const [downloading, setDownloading] = useState(false)
+  const [errorState, setErrorState] = useState(null)
 
   const { currentSession, fetchCurrentSession } = useSessionStore()
 
@@ -39,16 +39,10 @@ const AttendanceRegister = () => {
 
   const sessionLimits = useMemo(() => {
     if (!currentSession?.start_date || !currentSession?.end_date) return null
-    const start = new Date(currentSession.start_date)
-    const end = new Date(currentSession.end_date)
-    return {
-      start,
-      end,
-      startYear: start.getFullYear(),
-      startMonth: start.getMonth() + 1, // 1-indexed for teacher view state
-      endYear: end.getFullYear(),
-      endMonth: end.getMonth() + 1, // 1-indexed for teacher view state
-    }
+    const [startYear, startMonth] = String(currentSession.start_date).slice(0, 7).split('-').map(Number)
+    const [endYear, endMonth] = String(currentSession.end_date).slice(0, 7).split('-').map(Number)
+    if (!startYear || !startMonth || !endYear || !endMonth) return null
+    return { startYear, startMonth, endYear, endMonth }
   }, [currentSession])
 
   const monthYearOptions = useMemo(() => {
@@ -70,7 +64,7 @@ const AttendanceRegister = () => {
     const start = new Date(sessionLimits.startYear, sessionLimits.startMonth - 1, 1)
     const end = new Date(sessionLimits.endYear, sessionLimits.endMonth - 1, 1)
 
-    let current = new Date(start)
+    const current = new Date(start)
     while (current <= end) {
       const m = current.getMonth() + 1
       const y = current.getFullYear()
@@ -84,36 +78,50 @@ const AttendanceRegister = () => {
     return options
   }, [sessionLimits])
 
-  useEffect(() => {
-    if (monthYearOptions.length > 0) {
-      const exists = monthYearOptions.some((opt) => opt.value === monthYear)
-      if (!exists) {
-        const today = new Date()
-        const defaultVal = `${today.getMonth() + 1}:${today.getFullYear()}`
-        const todayExists = monthYearOptions.some((opt) => opt.value === defaultVal)
-        setMonthYear(todayExists ? defaultVal : monthYearOptions[0].value)
-      }
-    }
+  const effectiveMonthYear = useMemo(() => {
+    if (monthYearOptions.some((opt) => opt.value === monthYear)) return monthYear
+    if (!monthYearOptions.length) return monthYear
+    const today = new Date()
+    const defaultVal = `${today.getMonth() + 1}:${today.getFullYear()}`
+    return monthYearOptions.some((opt) => opt.value === defaultVal)
+      ? defaultVal
+      : monthYearOptions[0].value
   }, [monthYearOptions, monthYear])
+
+  const [month, year] = useMemo(() => {
+    if (!effectiveMonthYear) return ['', '']
+    return effectiveMonthYear.split(':')
+  }, [effectiveMonthYear])
+
+  const currentMonthIdx = useMemo(
+    () => monthYearOptions.findIndex((opt) => opt.value === effectiveMonthYear),
+    [monthYearOptions, effectiveMonthYear]
+  )
+  const canPrevMonth = currentMonthIdx > 0
+  const canNextMonth = currentMonthIdx >= 0 && currentMonthIdx < monthYearOptions.length - 1
+
+  const stepMonth = (delta) => {
+    const nextIdx = currentMonthIdx + delta
+    if (nextIdx >= 0 && nextIdx < monthYearOptions.length) {
+      setMonthYear(monthYearOptions[nextIdx].value)
+    }
+  }
 
   const registerAssignments = useMemo(
     () => dedupeAssignmentsForRegister(assignmentOptions),
     [assignmentOptions]
   )
 
-  useEffect(() => {
-    if (loadingAssignments || !registerAssignments.length) return
-
-    const flatOptions = registerAssignments.flatMap(g => g.options || [g])
-    const exists = flatOptions.some((o) => o.value === assignmentKey)
-    if (!assignmentKey || !exists) {
-      setAssignmentKey(flatOptions[0]?.value || '')
-    }
-  }, [loadingAssignments, registerAssignments, assignmentKey])
+  const effectiveAssignmentKey = useMemo(() => {
+    if (!registerAssignments.length) return ''
+    const flatOptions = registerAssignments.flatMap((g) => g.options || [g])
+    if (assignmentKey && flatOptions.some((o) => o.value === assignmentKey)) return assignmentKey
+    return flatOptions[0]?.value || ''
+  }, [registerAssignments, assignmentKey])
 
   const currentAssignment = useMemo(() => {
-    if (!assignmentKey) return null
-    const [classId, sectionId] = assignmentKey.split(':')
+    if (!effectiveAssignmentKey) return null
+    const [classId, sectionId] = effectiveAssignmentKey.split(':')
     return (
       assignmentOptions.find(
         (a) =>
@@ -128,34 +136,62 @@ const AttendanceRegister = () => {
       ) ||
       null
     )
-  }, [assignmentOptions, assignmentKey])
+  }, [assignmentOptions, effectiveAssignmentKey])
 
-  useEffect(() => {
+  const requestKey = currentAssignment && month && year
+    ? `${currentAssignment.class_id}:${currentAssignment.section_id}:${month}:${year}`
+    : ''
+
+  const error = errorState && errorState.key === requestKey ? errorState.message : null
+
+  const fetchCurrentRegister = () => {
     if (!currentAssignment || !month || !year) return
-
+    const activeKey = `${currentAssignment.class_id}:${currentAssignment.section_id}:${month}:${year}`
+    setErrorState(null)
     loadRegister({
       class_id: currentAssignment.class_id,
       section_id: currentAssignment.section_id,
       month,
       year,
-    }).catch((error) => {
-      toastError(error?.message || 'Failed to load attendance register.')
+    }).catch((err) => {
+      const msg = err?.message || 'Failed to load attendance register.'
+      setErrorState({ key: activeKey, message: msg })
+      toastError(msg)
     })
+  }
+
+  useEffect(() => {
+    if (!currentAssignment || !month || !year) return
+    const activeKey = `${currentAssignment.class_id}:${currentAssignment.section_id}:${month}:${year}`
+    loadRegister({
+      class_id: currentAssignment.class_id,
+      section_id: currentAssignment.section_id,
+      month,
+      year,
+    })
+      .then(() => {
+        setErrorState((prev) => (prev?.key === activeKey ? null : prev))
+      })
+      .catch((err) => {
+        const msg = err?.message || 'Failed to load attendance register.'
+        setErrorState({ key: activeKey, message: msg })
+        toastError(msg)
+      })
   }, [currentAssignment, month, year, loadRegister, toastError])
 
   const handleDownloadPdf = async () => {
     if (!registerData?.session_id || !currentAssignment) return
     setDownloading(true)
     try {
-      const monthName = new Date(parseInt(year), parseInt(month) - 1).toLocaleString('default', { month: 'long' })
+      const monthName = new Date(parseInt(year, 10), parseInt(month, 10) - 1).toLocaleString('default', { month: 'long' })
       const response = await downloadAttendanceRegisterPdf({
         session_id: registerData.session_id,
         class_id: currentAssignment.class_id,
         section_id: currentAssignment.section_id,
-        month: parseInt(month),
-        year: parseInt(year),
+        month: parseInt(month, 10),
+        year: parseInt(year, 10),
       })
-      
+
       const blob = response.data || response
       if (blob.type === 'application/json') {
         const text = await blob.text()
@@ -173,58 +209,167 @@ const AttendanceRegister = () => {
       setTimeout(() => window.URL.revokeObjectURL(url), 1000)
       toastSuccess('Register downloaded successfully.')
     } catch (err) {
-      toastError(err.message || 'Failed to download register PDF.')
-    } finally { setDownloading(false) }
+      let msg = err?.message || 'Failed to download register PDF.'
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const parsed = JSON.parse(await err.response.data.text())
+          msg = parsed?.message || msg
+        } catch {
+          // Ignore non-JSON error blob
+        }
+      } else if (err?.response?.data?.message) {
+        msg = err.response.data.message
+      }
+      toastError(msg)
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  if (!loadingAssignments && registerAssignments.length === 0) {
+    return (
+      <div className="max-w-[1400px] mx-auto space-y-6 pb-12">
+        <PageHeader
+          icon={Table2}
+          title="Attendance Register"
+          subtitle="Monthly student attendance register and PDF export"
+        />
+        <EmptyState
+          icon={Table2}
+          title="No assigned classes"
+          description="You can view the monthly attendance register once assigned to a section."
+        />
+      </div>
+    )
   }
 
   return (
     <div className="max-w-[1400px] mx-auto space-y-6 pb-12">
       {/* Page Header */}
-      <div className="flex justify-end">
-        <Button 
-          variant="primary" 
-          size="sm" 
-          icon={Download} 
-          onClick={handleDownloadPdf}
-          loading={downloading}
-          disabled={!registerData || loadingRegister}
+      <PageHeader
+        icon={Table2}
+        title="Attendance Register"
+        subtitle="Monthly student attendance sheet, trends, and exports"
+        action={
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {currentSession?.name && (
+              <Badge variant="blue" size="md">
+                Session: {currentSession.name}
+              </Badge>
+            )}
+            <Button
+              variant="primary"
+              size="sm"
+              icon={Download}
+              onClick={handleDownloadPdf}
+              loading={downloading}
+              disabled={!registerData || loadingRegister}
+            >
+              Export PDF
+            </Button>
+          </div>
+        }
+      />
+
+      {error && (
+        <div
+          className="flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/50 text-rose-800 dark:text-rose-200"
         >
-          Export PDF
-        </Button>
-      </div>
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={16} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button size="xs" variant="secondary" onClick={fetchCurrentRegister}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* ── Filters ── */}
-      <div 
-        className="rounded-2xl border p-6"
+      <section
+        className="rounded-2xl border p-5 sm:p-6 shadow-sm space-y-4"
         style={{
           borderColor: 'var(--color-border)',
           backgroundColor: 'var(--color-surface)',
         }}
       >
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-6 items-end">
-          <div className="space-y-2 xl:col-span-3">
-            <label className="text-sm font-semibold ml-1" style={{ color: 'var(--color-text-primary)' }}>Assigned Section</label>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-end">
+          <div className="lg:col-span-6">
             <Select
-              value={assignmentKey}
+              label="Assigned Section"
+              value={effectiveAssignmentKey}
               onChange={(e) => setAssignmentKey(e.target.value)}
               options={registerAssignments}
               placeholder="Select section"
-              className="h-11 px-4 rounded-xl bg-surface-raised border border-border/50 text-sm font-semibold focus:border-primary transition-all"
+              className="h-[42px]"
             />
           </div>
-          <div className="space-y-2 xl:col-span-3">
-            <label className="text-sm font-semibold ml-1" style={{ color: 'var(--color-text-primary)' }}>Select Month & Year</label>
-            <Select
-              value={monthYear}
-              onChange={(e) => setMonthYear(e.target.value)}
-              options={monthYearOptions}
-              className="h-11 px-4 rounded-xl bg-surface-raised border border-border/50 text-sm font-semibold focus:border-primary transition-all"
-            />
+
+          <div className="lg:col-span-6 flex flex-col gap-1.5">
+            <label className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
+              Month &amp; Year
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => stepMonth(-1)}
+                disabled={!canPrevMonth}
+                title="Previous Month"
+                aria-label="Previous Month"
+                className="h-[42px] w-[42px] shrink-0 rounded-xl border flex items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed hover:bg-[var(--color-surface-raised)]"
+                style={{
+                  backgroundColor: 'var(--color-surface)',
+                  borderColor: 'var(--color-border)',
+                  color: 'var(--color-text-secondary)',
+                }}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <div className="flex-1 min-w-0">
+                <Select
+                  value={effectiveMonthYear}
+                  onChange={(e) => setMonthYear(e.target.value)}
+                  options={monthYearOptions}
+                  className="h-[42px]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => stepMonth(1)}
+                disabled={!canNextMonth}
+                title="Next Month"
+                aria-label="Next Month"
+                className="h-[42px] w-[42px] shrink-0 rounded-xl border flex items-center justify-center transition-colors disabled:opacity-35 disabled:cursor-not-allowed hover:bg-[var(--color-surface-raised)]"
+                style={{
+                  backgroundColor: 'var(--color-surface)',
+                  borderColor: 'var(--color-border)',
+                  color: 'var(--color-text-secondary)',
+                }}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Grid — no height/overflow constraints, page scrolls naturally */}
+        {currentAssignment && (
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t" style={{ borderColor: 'var(--color-border)' }}>
+            <Badge variant={currentAssignment.is_class_teacher ? 'green' : 'blue'} dot>
+              {currentAssignment.is_class_teacher ? 'Class Teacher Section' : 'Subject Teacher Access'}
+            </Badge>
+            <Badge variant="grey">
+              {currentAssignment.class_name} {currentAssignment.section_name}
+            </Badge>
+            {registerData && (
+              <Badge variant="grey">
+                {(registerData.holidays || []).length} Holiday{(registerData.holidays || []).length === 1 ? '' : 's'} This Month
+              </Badge>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Grid — page scrolls naturally */}
       <AttendanceGrid
         registerData={registerData}
         loading={loadingAssignments || loadingRegister}
@@ -261,7 +406,7 @@ const dedupeAssignmentsForRegister = (assignments) => {
     if (info.subjects.length > 0) details.push(...info.subjects)
 
     if (details.length > 0) {
-      label += ` | ${details.join(', ')}`
+      label += ` · ${details.join(', ')}`
     }
 
     const option = { value: key, label }
@@ -287,14 +432,6 @@ const dedupeAssignmentsForRegister = (assignments) => {
   }
 
   return result
-}
-
-const buildYearOptions = () => {
-  const currentYear = new Date().getFullYear()
-  return [currentYear - 1, currentYear, currentYear + 1].map((year) => ({
-    value: String(year),
-    label: String(year),
-  }))
 }
 
 export default AttendanceRegister

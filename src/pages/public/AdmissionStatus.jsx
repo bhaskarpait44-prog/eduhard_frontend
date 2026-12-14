@@ -27,11 +27,11 @@ const AdmissionStatus = () => {
 
     try {
       const res = await api.get('/public/applications/status', {
-        params: { reference_no: referenceNo, email: email }
+        params: { reference_no: referenceNo.trim(), email: email.trim() }
       })
       setApplication(res.data)
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to find application. Please check your details.')
+      setError(err.response?.data?.message || err.message || 'Unable to find application. Please check your details.')
     } finally {
       setLoading(false)
     }
@@ -44,6 +44,7 @@ const AdmissionStatus = () => {
           icon: <CheckCircle2 size={56} className="text-emerald-500" />,
           title: 'Admission Finalized',
           color: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300',
+          headerBg: 'bg-emerald-50 dark:bg-emerald-950/40',
           borderColor: 'border-emerald-100 dark:border-emerald-900/60',
           message: 'Welcome to the school! Your admission process is complete. You can now access the student portal using your credentials sent via email.',
           step: 3
@@ -53,6 +54,7 @@ const AdmissionStatus = () => {
           icon: <CheckCircle2 size={56} className="text-blue-500" />,
           title: 'Application Approved',
           color: 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300',
+          headerBg: 'bg-blue-50 dark:bg-blue-950/40',
           borderColor: 'border-blue-100 dark:border-blue-900/60',
           message: 'Congratulations! Your application has been approved. Please visit the school office with original documents to finalize admission.',
           step: 2
@@ -62,6 +64,7 @@ const AdmissionStatus = () => {
           icon: <XCircle size={56} className="text-rose-500" />,
           title: 'Application Rejected',
           color: 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300',
+          headerBg: 'bg-rose-50 dark:bg-rose-950/40',
           borderColor: 'border-rose-100 dark:border-rose-900/60',
           message: application?.rejection_reason || 'We regret to inform you that your application was not successful at this time. Thank you for your interest.',
           step: 2
@@ -71,6 +74,7 @@ const AdmissionStatus = () => {
           icon: <Clock size={56} className="text-amber-500" />,
           title: 'Under Review',
           color: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300',
+          headerBg: 'bg-amber-50 dark:bg-amber-950/40',
           borderColor: 'border-amber-100 dark:border-amber-900/60',
           message: 'Your application is currently being reviewed by our admissions team. We will notify you once a decision is made.',
           step: 1
@@ -143,6 +147,13 @@ const AdmissionStatus = () => {
                   </div>
                 </div>
 
+                {error && (
+                  <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 flex items-start gap-3 text-sm text-rose-700 dark:text-rose-300">
+                    <AlertCircle size={18} className="shrink-0 mt-0.5" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
                 <button
                   type="submit" 
                   disabled={loading}
@@ -171,10 +182,15 @@ const AdmissionStatus = () => {
                 </div>
                 
                 <div className="flex items-center gap-4">
-                  <button className="h-12 w-12 flex items-center justify-center rounded-2xl bg-slate-50 dark:bg-gray-700 text-slate-400 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-gray-600 transition-all">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    title="Print Application Status"
+                    className="h-12 w-12 flex items-center justify-center rounded-2xl bg-slate-50 dark:bg-gray-700 text-slate-400 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-gray-600 transition-all"
+                  >
                     <Printer size={20} />
                   </button>
-                  <button onClick={() => window.location.reload()} className="px-6 py-3 bg-slate-50 dark:bg-gray-700 text-slate-600 dark:text-slate-200 rounded-2xl text-sm font-bold hover:bg-slate-100 dark:hover:bg-gray-600 transition-all flex items-center gap-2">
+                  <button onClick={() => { setApplication(null); setError(null); }} className="px-6 py-3 bg-slate-50 dark:bg-gray-700 text-slate-600 dark:text-slate-200 rounded-2xl text-sm font-bold hover:bg-slate-100 dark:hover:bg-gray-600 transition-all flex items-center gap-2">
                     <Search size={18} /> New Search
                   </button>
                 </div>
@@ -217,7 +233,7 @@ const AdmissionStatus = () => {
 
             {/* Decision Result */}
             <div className={`bg-white dark:bg-gray-800 rounded-[2rem] overflow-hidden border-t-8 ${statusConfig.borderColor} shadow-sm border-x border-b border-slate-100 dark:border-gray-700`}>
-              <div className={`p-10 text-center border-b border-slate-50 dark:border-gray-700 ${statusConfig.color.split(' ')[0]}`}>
+              <div className={`p-10 text-center border-b border-slate-50 dark:border-gray-700 ${statusConfig.headerBg}`}>
                 <div className="flex justify-center mb-6">{statusConfig.icon}</div>
                 <h3 className="text-2xl font-serif mb-4 text-slate-900 dark:text-white">{statusConfig.title}</h3>
                 <p className="text-slate-600 dark:text-slate-300 max-w-lg mx-auto leading-relaxed">
@@ -274,19 +290,27 @@ const AdmissionStatus = () => {
                 <Info size={32} />
               </div>
               <div className="flex-1 text-center md:text-left">
-                <h5 className="font-bold text-slate-800 dark:text-slate-100 mb-2 tracking-tight">Need Assistance?</h5>
+                <h5 className="font-bold text-slate-800 dark:text-slate-100 mb-2 tracking-tight">
+                  Need Assistance?
+                </h5>
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-md">
-                  If you have questions regarding your application or the admission process, please contact our help desk.
+                  If you have questions regarding your application with {application.school_name || APP_NAME}, please contact the school office.
                 </p>
               </div>
-              <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-                <a href="tel:+1234567890" className="px-6 py-3 bg-white dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-gray-700 transition-all flex items-center justify-center gap-2">
-                  <Phone size={14} /> Call Support
-                </a>
-                <a href="mailto:admissions@school.edu" className="px-6 py-3 bg-slate-900 dark:bg-slate-700 text-white rounded-xl text-xs font-bold hover:bg-slate-800 dark:hover:bg-slate-600 transition-all flex items-center justify-center gap-2">
-                  <Mail size={14} /> Email Office
-                </a>
-              </div>
+              {(application.school_phone || application.school_email) && (
+                <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
+                  {application.school_phone && (
+                    <a href={`tel:${application.school_phone}`} className="px-6 py-3 bg-white dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-gray-700 transition-all flex items-center justify-center gap-2">
+                      <Phone size={14} /> {application.school_phone}
+                    </a>
+                  )}
+                  {application.school_email && (
+                    <a href={`mailto:${application.school_email}`} className="px-6 py-3 bg-slate-900 dark:bg-slate-700 text-white rounded-xl text-xs font-bold hover:bg-slate-800 dark:hover:bg-slate-600 transition-all flex items-center justify-center gap-2">
+                      <Mail size={14} /> {application.school_email}
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

@@ -163,6 +163,12 @@ const getNavGroups = (user) => {
   }
 
   if (user?.role === ROLES.RECEPTIONIST) {
+    const academicItems = [
+      ...(can('students.view') ? [{ label: 'Student Search', icon: 'Search', path: ROUTES.RECEPTIONIST_STUDENTS }] : []),
+      ...(can('calendar.view') ? [{ label: 'Academic Calendar', icon: 'Calendar', path: ROUTES.RECEPTIONIST_ACADEMIC_CALENDAR }] : []),
+      ...(can('notices.view') ? [{ label: 'Notices', icon: 'BellRing', path: ROUTES.RECEPTIONIST_NOTICES }] : []),
+    ]
+
     return [
       {
         label: 'Main',
@@ -171,13 +177,10 @@ const getNavGroups = (user) => {
           { label: 'Visitor Log', icon: 'Contact', path: ROUTES.RECEPTIONIST_VISITORS },
         ],
       },
-      {
+      ...(academicItems.length > 0 ? [{
         label: 'Academic',
-        items: [
-          { label: 'Student Search', icon: 'Search', path: ROUTES.RECEPTIONIST_STUDENTS },
-          { label: 'Notices', icon: 'BellRing', path: ROUTES.RECEPTIONIST_NOTICES },
-        ],
-      },
+        items: academicItems,
+      }] : []),
       {
         label: 'Account',
         items: [

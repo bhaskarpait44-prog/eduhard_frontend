@@ -2,6 +2,7 @@
 import api from './axios'
 
 export const createFeeStructure  = (data)          => api.post('/fees/structure', data)
+export const updateFeeStructure  = (id, data)      => api.patch(`/fees/structure/${id}`, data)
 export const getFeeStructures    = (params)         => api.get('/fees/structures', { params })
 export const downloadFeeStructure = (params)         => api.get('/fees/structure/download', { params, responseType: 'blob' })
 export const downloadFeeStructurePdf = (params)      => api.get('/fees/structure/download', { params, responseType: 'blob' })

@@ -1,29 +1,27 @@
 // src/pages/teacher/TeacherAcademicCalendar.jsx
 import { useEffect, useState, useMemo } from 'react'
-import { 
-  ChevronLeft, ChevronRight, Plus, Filter, 
-  MoreVertical, Edit2, Trash2, Globe, Lock,
-  Calendar as CalendarIcon, Clock, Users, GraduationCap, Download
+import {
+  ChevronLeft, ChevronRight, Plus,
+  Edit2, Trash2, Globe, Lock,
+  Calendar as CalendarIcon, Clock, Download, AlertTriangle, Loader2
 } from 'lucide-react'
-import { 
-  format, addMonths, subMonths, startOfMonth, endOfMonth, 
-  startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, 
-  isSameDay, isToday, parseISO, startOfDay
+import {
+  format, addMonths, subMonths, startOfMonth, endOfMonth,
+  startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth,
+  isSameDay, isToday, parseISO, isValid
 } from 'date-fns'
 import useAcademicCalendarStore from '@/store/academicCalendarStore'
 import useSessionStore from '@/store/sessionStore'
 import { PERMISSION } from '@/utils/permissions'
-import useAuth from '@/hooks/useAuth'
 import usePermissions from '@/hooks/usePermissions'
-import { cn } from '@/utils/helpers'
+import { cn, formatTime } from '@/utils/helpers'
 import { downloadBlob } from '@/utils/downloadBlob'
 import Button from '@/components/ui/Button'
-import Card from '@/components/ui/Card'
 import Badge from '@/components/ui/Badge'
 import IconButton from '@/components/ui/IconButton'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import EventFormModal from '../academicCalendar/EventFormModal'
-import { toast } from 'react-hot-toast'
+import useToast from '@/hooks/useToast'
 import usePageTitle from '@/hooks/usePageTitle'
 
 const EVENT_TYPES = [
@@ -39,10 +37,10 @@ const EVENT_TYPES = [
 
 const TeacherAcademicCalendar = () => {
   usePageTitle('Academic Calendar')
-  const { user } = useAuth()
+  const { toastSuccess, toastError } = useToast()
   const { can } = usePermissions()
   const { 
-    events, isLoading, fetchEvents, deleteEvent, publishEvent,
+    events, isLoading, error, fetchEvents, deleteEvent, publishEvent,
     filterType, setFilterType, downloadPdf
   } = useAcademicCalendarStore()
   const { sessions, currentSession, fetchSessions, fetchCurrentSession } = useSessionStore()
@@ -55,7 +53,6 @@ const TeacherAcademicCalendar = () => {
   const [editingEvent, setEditingEvent] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
   const [isDownloading, setIsDownloading] = useState(false)
-  // Bug fix 8: loading guards to prevent double-click duplicate requests
   const [isDeleting, setIsDeleting] = useState(false)
   const [publishingId, setPublishingId] = useState(null)
 
@@ -63,25 +60,36 @@ const TeacherAcademicCalendar = () => {
   const canEdit = can(PERMISSION.CALENDAR_EDIT)
 
   useEffect(() => {
-    fetchSessions()
-    fetchCurrentSession()
-  }, [])
+    fetchSessions().catch(() => {})
+    fetchCurrentSession().catch(() => {})
+  }, [fetchSessions, fetchCurrentSession])
 
   useEffect(() => {
     if (currentSession && !selectedSessionId) {
       setSelectedSessionId(currentSession.id)
+    } else if (!currentSession && sessions.length > 0 && !selectedSessionId) {
+      const fallback = sessions.find((s) => s.is_current) || sessions[0]
+      if (fallback) setSelectedSessionId(fallback.id)
     }
-  }, [currentSession])
+  }, [currentSession, sessions, selectedSessionId])
 
   useEffect(() => {
-    if (selectedSessionId) {
-      fetchEvents(selectedSessionId)
-      // Bug fix 7: reset filters whenever the session changes so stale filters
-      // don't silently hide events from the newly-selected session.
-      setFilterType(null)
-      setFilterAudience(null)
+    if (!selectedSessionId) return
+    fetchEvents(selectedSessionId)
+    setFilterType(null)
+    setFilterAudience(null)
+
+    const targetSession = sessions.find((s) => String(s.id) === String(selectedSessionId))
+    if (targetSession?.start_date && targetSession?.end_date) {
+      const start = parseISO(String(targetSession.start_date).slice(0, 10))
+      const end = parseISO(String(targetSession.end_date).slice(0, 10))
+      const today = new Date()
+      if (isValid(start) && isValid(end) && (today < start || today > end)) {
+        setViewDate(start)
+        setSelectedDate(start)
+      }
     }
-  }, [selectedSessionId])
+  }, [selectedSessionId, fetchEvents, setFilterType, sessions])
 
   // Calendar Grid Calculations
   const monthStart = startOfMonth(viewDate)
@@ -100,8 +108,11 @@ const TeacherAcademicCalendar = () => {
   const eventsByDate = useMemo(() => {
     const map = {}
     filteredEvents.forEach(event => {
-      const start = parseISO(event.start_date)
-      const end = parseISO(event.end_date || event.start_date)
+      if (!event?.start_date) return
+      const start = parseISO(String(event.start_date).slice(0, 10))
+      const rawEnd = parseISO(String(event.end_date || event.start_date).slice(0, 10))
+      if (!isValid(start)) return
+      const end = isValid(rawEnd) && rawEnd >= start ? rawEnd : start
       const days = eachDayOfInterval({ start, end })
 
       days.forEach(day => {
@@ -116,6 +127,18 @@ const TeacherAcademicCalendar = () => {
   const selectedDateEvents = useMemo(() => {
     return eventsByDate[format(selectedDate, 'yyyy-MM-dd')] || []
   }, [selectedDate, eventsByDate])
+
+  const monthEvents = useMemo(() => {
+    const mStart = format(monthStart, 'yyyy-MM-dd')
+    const mEnd = format(monthEnd, 'yyyy-MM-dd')
+    return filteredEvents
+      .filter((e) => {
+        const s = String(e.start_date || '').slice(0, 10)
+        const en = String(e.end_date || e.start_date || '').slice(0, 10)
+        return s && s <= mEnd && en >= mStart
+      })
+      .slice(0, 8)
+  }, [filteredEvents, monthStart, monthEnd])
 
   const handlePrevMonth = () => setViewDate(subMonths(viewDate, 1))
   const handleNextMonth = () => setViewDate(addMonths(viewDate, 1))
@@ -136,29 +159,27 @@ const TeacherAcademicCalendar = () => {
   }
 
   const handleDelete = async () => {
-    // Bug fix 8: guard against double-click
     if (isDeleting) return
     setIsDeleting(true)
     const res = await deleteEvent(deletingId)
     setIsDeleting(false)
     if (res.success) {
-      toast.success('Event deleted successfully')
+      toastSuccess('Event deleted successfully')
       setDeletingId(null)
     } else {
-      toast.error(res.message || 'Failed to delete event')
+      toastError(res.message || 'Failed to delete event')
     }
   }
 
   const handleTogglePublish = async (id) => {
-    // Bug fix 8: guard against double-click
     if (publishingId) return
     setPublishingId(id)
     const res = await publishEvent(id)
     setPublishingId(null)
     if (res.success) {
-      toast.success(`Event ${res.data.is_published ? 'published' : 'unpublished'} successfully`)
+      toastSuccess(`Event ${res.data.is_published ? 'published' : 'unpublished'} successfully`)
     } else {
-      toast.error(res.message || 'Failed to update publication status')
+      toastError(res.message || 'Failed to update publication status')
     }
   }
 
@@ -169,10 +190,9 @@ const TeacherAcademicCalendar = () => {
       const blob = await downloadPdf(selectedSessionId, filterType, filterAudience, null, null)
       const sessionName = sessions.find(s => String(s.id) === String(selectedSessionId))?.name || 'Calendar'
       downloadBlob(blob, `Academic_Calendar_${sessionName.replace(/\s+/g, '_')}.pdf`)
-      toast.success('Calendar PDF generated successfully')
+      toastSuccess('Calendar PDF generated successfully')
     } catch (err) {
-      console.error('PDF Download Error:', err)
-      toast.error(err.message || 'Failed to generate PDF')
+      toastError(err?.response?.data?.message || err?.message || 'Failed to generate PDF')
     } finally {
       setIsDownloading(false)
     }
@@ -319,6 +339,24 @@ const TeacherAcademicCalendar = () => {
         </div>
       </section>
 
+      {/* Error banner */}
+      {error && (
+        <div
+          className="flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm"
+          style={{ backgroundColor: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={16} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+          {selectedSessionId && (
+            <Button size="xs" variant="secondary" onClick={() => fetchEvents(selectedSessionId)}>
+              Retry
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* Main Grid Calendar + Events Details */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Calendar Grid panel */}
@@ -329,7 +367,14 @@ const TeacherAcademicCalendar = () => {
           >
             {/* Header control inside calendar */}
             <div className="flex items-center justify-between border-b p-4" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface-raised)' }}>
-              <h2 className="text-lg font-bold" style={{ color: 'var(--color-text-primary)' }}>{format(viewDate, 'MMMM yyyy')}</h2>
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-lg font-bold" style={{ color: 'var(--color-text-primary)' }}>{format(viewDate, 'MMMM yyyy')}</h2>
+                {isLoading && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium" style={{ color: 'var(--color-brand)' }}>
+                    <Loader2 size={13} className="animate-spin" /> Loading...
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-2">
                 <IconButton 
                   onClick={handlePrevMonth} 
@@ -489,13 +534,15 @@ const TeacherAcademicCalendar = () => {
                             </Badge>
                             <span className="flex items-center gap-1 text-[11px] font-medium" style={{ color: 'var(--color-text-muted)' }}>
                               <Clock size={12} />
-                              {event.is_all_day ? 'All Day' : `${event.start_time}${event.end_time ? ` - ${event.end_time}` : ''}`}
+                              {event.is_all_day
+                                ? 'All Day'
+                                : `${formatTime(event.start_time)}${event.end_time ? ` – ${formatTime(event.end_time)}` : ''}`}
                             </span>
                           </div>
                         </div>
 
                         {canEdit && !event.is_readonly && (
-                          <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                          <div className="flex items-center gap-1 opacity-100 sm:opacity-0 transition-opacity sm:group-hover:opacity-100">
                             <IconButton 
                               onClick={() => handleEditEvent(event)}
                               variant="ghost"
@@ -550,6 +597,53 @@ const TeacherAcademicCalendar = () => {
                 <p className="mt-3 text-sm font-semibold" style={{ color: 'var(--color-text-secondary)' }}>No events scheduled</p>
                 <p className="text-xs mt-1" style={{ color: 'var(--color-text-muted)' }}>There are no holidays, exams or events listed for this date.</p>
               </div>
+            )}
+          </section>
+
+          {/* Events this month */}
+          <section
+            className="rounded-[28px] border p-5 sm:p-6"
+            style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)' }}
+          >
+            <div className="mb-4 flex items-center justify-between border-b pb-3" style={{ borderColor: 'var(--color-border)' }}>
+              <h3 className="text-sm font-bold" style={{ color: 'var(--color-text-primary)' }}>
+                Events in {format(viewDate, 'MMMM')}
+              </h3>
+              <Badge variant="blue">{monthEvents.length}</Badge>
+            </div>
+            {monthEvents.length > 0 ? (
+              <div className="space-y-2.5">
+                {monthEvents.map((event) => {
+                  const type = EVENT_TYPES.find((t) => t.id === event.event_type)
+                  const startObj = event.start_date ? parseISO(String(event.start_date).slice(0, 10)) : null
+                  return (
+                    <button
+                      key={`month-${event.id}`}
+                      type="button"
+                      onClick={() => startObj && isValid(startObj) && setSelectedDate(startObj)}
+                      className="w-full text-left flex items-center justify-between gap-3 rounded-xl border p-3 transition-colors hover:bg-[var(--color-surface-raised)]"
+                      style={{ borderColor: 'var(--color-border)' }}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: event.color || type?.color || '#64748b' }}
+                        />
+                        <span className="text-xs font-semibold truncate" style={{ color: 'var(--color-text-primary)' }}>
+                          {event.title}
+                        </span>
+                      </div>
+                      <span className="text-[11px] shrink-0" style={{ color: 'var(--color-text-muted)' }}>
+                        {startObj && isValid(startObj) ? format(startObj, 'd MMM') : ''}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-center py-4" style={{ color: 'var(--color-text-muted)' }}>
+                No events matching the current filter in {format(viewDate, 'MMMM')}.
+              </p>
             )}
           </section>
         </div>

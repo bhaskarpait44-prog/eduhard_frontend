@@ -23,7 +23,11 @@ export const feeStatusBadge = (status) => {
       return 'blue'
     case 'approved':
       return 'green'
+    case 'cleared':
+      return 'green'
     case 'rejected':
+      return 'red'
+    case 'bounced':
       return 'red'
     case 'cancelled':
       return 'grey'

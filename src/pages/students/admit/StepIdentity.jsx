@@ -56,11 +56,18 @@ const StepIdentity = ({ defaultValues, onNext }) => {
   const handleProceed = async (data) => {
     setChecking(true)
     try {
-      // Pre-check against dedicated uniqueness check API to prevent collisions
-      const res = await api.get('/public/check-uniqueness', { params: { field: 'admission_no', value: data.admission_no } })
-      if (!res.data.isUnique) {
+      // Pre-check admission number & Aadhaar against dedicated uniqueness API to prevent collisions
+      const admRes = await api.get('/public/check-uniqueness', { params: { field: 'admission_no', value: data.admission_no } })
+      if (!admRes.data.isUnique) {
         setError('admission_no', { message: 'This admission number is already taken — please generate a new one' })
         return
+      }
+      if (data.aadhar_no && data.aadhar_no.trim() !== '') {
+        const aadharRes = await api.get('/public/check-uniqueness', { params: { field: 'aadhar_no', value: data.aadhar_no.trim() } })
+        if (!aadharRes.data.isUnique) {
+          setError('aadhar_no', { type: 'manual', message: 'Aadhar Card No. is already taken' })
+          return
+        }
       }
       onNext(data)
     } catch (err) {
@@ -133,7 +140,12 @@ const StepIdentity = ({ defaultValues, onNext }) => {
             />
             <button
               type="button"
-              onClick={() => setValue('admission_no', genAdmissionNo())}
+              onClick={() => {
+                const nextAdm = genAdmissionNo()
+                setValue('admission_no', nextAdm, { shouldValidate: true })
+                clearErrors('admission_no')
+                handleUniqueCheck('admission_no', 'Admission number', nextAdm)
+              }}
               className="px-3 py-2.5 rounded-xl text-sm transition-colors flex items-center gap-1.5 shrink-0"
               style={{ backgroundColor: 'var(--color-surface-raised)', border: '1.5px solid var(--color-border)', color: 'var(--color-text-secondary)' }}
               title="Auto-generate"

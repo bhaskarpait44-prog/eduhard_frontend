@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, BookOpen, CalendarRange, Clock3, Printer, Sparkles } from 'lucide-react'
+import { AlertTriangle, BookOpen, CalendarRange, Clock3, Printer, RefreshCw } from 'lucide-react'
 import usePageTitle from '@/hooks/usePageTitle'
 import useToast from '@/hooks/useToast'
+import PageHeader from '@/components/ui/PageHeader'
+import Badge from '@/components/ui/Badge'
 import Button from '@/components/ui/Button'
 import * as teacherApi from '@/api/teacherApi'
 import TimetableGrid from '@/components/teacher/TimetableGrid'
@@ -11,26 +13,22 @@ import ExamDutyTimetable from '@/components/teacher/ExamDutyTimetable'
 import { formatTime } from '@/utils/helpers'
 import { downloadBlob } from '@/utils/downloadBlob'
 
-// ─── Helpers ─────────────────────────────────────── (unchanged) ──────────────
+const getLocalDateString = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 const renderTimeRange = (slot) => {
   if (!slot) return '--'
   return `${formatTime(slot.start_time)} – ${formatTime(slot.end_time)}`
 }
 
-const getDayName = () =>
-  new Date().toLocaleDateString('en-IN', { weekday: 'long' })
-
-const getDateStr = () =>
-  new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
-
-// ─── Page ────────────────────────────────────────── (logic unchanged) ────────
-
 const TeacherTimetable = () => {
   usePageTitle('Timetable')
 
   const navigate = useNavigate()
   const { toastError } = useToast()
+  const [session, setSession] = useState(null)
   const [timetable, setTimetable] = useState([])
   const [todaySchedule, setTodaySchedule] = useState([])
   const [isHoliday, setIsHoliday] = useState(false)
@@ -38,60 +36,98 @@ const TeacherTimetable = () => {
   const [examDuties, setExamDuties] = useState([])
   const [currentPeriod, setCurrentPeriod] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
   const [downloading, setDownloading] = useState(false)
   const [view, setView] = useState('weekly')
 
   const handleDownloadPdf = async () => {
     setDownloading(true)
     try {
+      const todayKey = getLocalDateString()
       if (view === 'exams') {
         const response = await teacherApi.downloadTeacherExamTimetablePdf()
-        downloadBlob(response, `teacher_exam_duties_${new Date().toISOString().slice(0, 10)}.pdf`)
+        downloadBlob(response, `teacher_exam_duties_${todayKey}.pdf`)
       } else {
         const response = await teacherApi.downloadTeacherTimetablePdf()
-        downloadBlob(response, `teacher_timetable_${new Date().toISOString().slice(0, 10)}.pdf`)
+        downloadBlob(response, `teacher_timetable_${todayKey}.pdf`)
       }
-    } catch (error) {
-      toastError(error?.message || 'Failed to download timetable PDF.')
+    } catch (err) {
+      toastError(err?.response?.data?.message || err?.message || 'Failed to download timetable PDF.')
     } finally {
       setDownloading(false)
     }
   }
 
-  useEffect(() => {
-    let active = true
-    const load = async () => {
-      setLoading(true)
-      try {
-        const [weeklyRes, todayRes, currentRes, examRes] = await Promise.all([
-          teacherApi.getTeacherTimetable(),
-          teacherApi.getTeacherTimetableToday(),
-          teacherApi.getTeacherCurrentPeriod(),
-          teacherApi.getTeacherExamTimetable(),
-        ])
-        if (!active) return
-        setTimetable(weeklyRes?.data?.timetable || [])
-        setTodaySchedule(todayRes?.data?.schedule || [])
-        setIsHoliday(!!todayRes?.data?.is_holiday)
-        setHolidayName(todayRes?.data?.holiday_name || '')
-        setCurrentPeriod(currentRes?.data?.current_period || null)
-        setExamDuties(examRes?.data?.timetable || [])
-      } catch (error) {
-        if (active) toastError(error?.message || 'Failed to load timetable.')
-      } finally {
-        if (active) setLoading(false)
-      }
+  const loadAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
+    setError(null)
+    const results = await Promise.allSettled([
+      teacherApi.getTeacherTimetable(),
+      teacherApi.getTeacherTimetableToday(),
+      teacherApi.getTeacherCurrentPeriod(),
+      teacherApi.getTeacherExamTimetable(),
+    ])
+    const [weeklyRes, todayRes, currentRes, examRes] = results
+
+    if (weeklyRes.status === 'fulfilled') {
+      setTimetable(weeklyRes.value?.data?.timetable || [])
+      if (weeklyRes.value?.data?.session) setSession(weeklyRes.value.data.session)
     }
-    load()
-    return () => { active = false }
+    if (todayRes.status === 'fulfilled') {
+      setTodaySchedule(todayRes.value?.data?.schedule || [])
+      setIsHoliday(!!todayRes.value?.data?.is_holiday)
+      setHolidayName(todayRes.value?.data?.holiday_name || '')
+    }
+    if (currentRes.status === 'fulfilled') {
+      setCurrentPeriod(currentRes.value?.data?.current_period || null)
+    }
+    if (examRes.status === 'fulfilled') {
+      setExamDuties(examRes.value?.data?.timetable || [])
+    }
+
+    const failed = results.filter((r) => r.status === 'rejected')
+    if (failed.length > 0) {
+      const reason = failed[0].reason
+      const msg = reason?.response?.data?.message || reason?.message || 'Unable to load some timetable sections.'
+      setError(msg)
+      if (!silent) toastError(msg)
+    }
+    setLoading(false)
   }, [toastError])
+
+  const refreshLiveStatus = useCallback(async () => {
+    const [todayRes, currentRes] = await Promise.allSettled([
+      teacherApi.getTeacherTimetableToday(),
+      teacherApi.getTeacherCurrentPeriod(),
+    ])
+    if (todayRes.status === 'fulfilled') {
+      setTodaySchedule(todayRes.value?.data?.schedule || [])
+      setIsHoliday(!!todayRes.value?.data?.is_holiday)
+      setHolidayName(todayRes.value?.data?.holiday_name || '')
+    }
+    if (currentRes.status === 'fulfilled') {
+      setCurrentPeriod(currentRes.value?.data?.current_period || null)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadAll()
+  }, [loadAll])
+
+  // Auto-refresh live current/next period status every 60s
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      refreshLiveStatus().catch(() => {})
+    }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [refreshLiveStatus])
 
   const nextPeriod = useMemo(() =>
     todaySchedule.find((slot) => slot.status === 'upcoming') || null,
   [todaySchedule])
 
   const completedCount = useMemo(() =>
-    todaySchedule.filter((s) => s.status === 'completed').length,
+    todaySchedule.filter((s) => s.status === 'done' || s.status === 'completed').length,
   [todaySchedule])
 
   const totalToday = todaySchedule.length
@@ -100,17 +136,48 @@ const TeacherTimetable = () => {
     <div className="max-w-[1400px] mx-auto space-y-6 pb-12">
 
       {/* Page Header */}
-      <div className="flex justify-end">
-        <Button 
-          variant="secondary" 
-          icon={Printer} 
-          onClick={handleDownloadPdf}
-          loading={downloading}
-          size="sm"
+      <PageHeader
+        title="Timetable"
+        subtitle="Weekly class timetable, live today schedule, and exam duties"
+        action={
+          <div className="flex items-center gap-2 flex-wrap">
+            {session?.name && <Badge variant="blue">Active Session: {session.name}</Badge>}
+            <Button
+              variant="secondary"
+              icon={RefreshCw}
+              onClick={() => loadAll(true)}
+              loading={loading}
+              size="sm"
+            >
+              Refresh
+            </Button>
+            <Button
+              variant="secondary"
+              icon={Printer}
+              onClick={handleDownloadPdf}
+              loading={downloading}
+              size="sm"
+            >
+              {view === 'exams' ? 'Print Exam Duties' : 'Print Timetable'}
+            </Button>
+          </div>
+        }
+      />
+
+      {error && (
+        <div
+          className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
+          style={{ backgroundColor: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
         >
-          Print Timetable
-        </Button>
-      </div>
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={16} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button size="xs" variant="secondary" onClick={() => loadAll()}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* ── Stat cards ── */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -119,24 +186,28 @@ const TeacherTimetable = () => {
           icon={Clock3}
           accent="#00bc7d"
           accentBg="var(--color-sidebar-hover)"
-          primary={currentPeriod ? currentPeriod.subject_name : 'No active period'}
+          primary={isHoliday ? 'School Holiday' : currentPeriod ? currentPeriod.subject_name : 'No active period'}
           secondary={
-            currentPeriod
-              ? `${currentPeriod.class_name} ${currentPeriod.section_name}  ·  ${renderTimeRange(currentPeriod)}`
-              : 'You are free right now'
+            isHoliday
+              ? (holidayName || 'Declared Holiday')
+              : currentPeriod
+                ? `${currentPeriod.class_name} ${currentPeriod.section_name}  ·  ${renderTimeRange(currentPeriod)}`
+                : 'You are free right now'
           }
-          live={Boolean(currentPeriod)}
+          live={!isHoliday && Boolean(currentPeriod)}
         />
         <PeriodCard
           label="Next Up"
           icon={CalendarRange}
           accent="#f59e0b"
           accentBg="rgba(245,158,11,0.1)"
-          primary={nextPeriod ? nextPeriod.subject_name : 'No upcoming period'}
+          primary={isHoliday ? 'No classes today' : nextPeriod ? nextPeriod.subject_name : 'No upcoming period'}
           secondary={
-            nextPeriod
-              ? `${nextPeriod.class_name} ${nextPeriod.section_name}  ·  ${renderTimeRange(nextPeriod)}`
-              : 'No more classes today'
+            isHoliday
+              ? (holidayName || 'Holiday break')
+              : nextPeriod
+                ? `${nextPeriod.class_name} ${nextPeriod.section_name}  ·  ${renderTimeRange(nextPeriod)}`
+                : 'No more classes today'
           }
         />
         <ProgressCard
@@ -181,11 +252,11 @@ const TeacherTimetable = () => {
         <section className="space-y-4">
           <SectionHeader
             title="Exam & Invigilation Schedule"
-            description="Your assigned invigilation duties and marking responsibilities."
+            description="Your assigned invigilation duties and exam supervision responsibilities."
           />
           <ExamDutyTimetable duties={examDuties} />
         </section>
-      ) : !timetable.length && !todaySchedule.length && !examDuties.length ? (
+      ) : !timetable.length && !todaySchedule.length ? (
         <EmptyTimetable />
       ) : (
         <>

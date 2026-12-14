@@ -465,7 +465,9 @@ const ReceiptCopy = ({ copyType, receipt, school, items }) => {
         <View style={styles.signatureContainer}>
           <View style={styles.signatureLine} />
           <Text style={styles.signatureLabel}>Authorized Signatory</Text>
-          <Text style={styles.academicYear}>Academic Year 2026-27</Text>
+          {receipt.session_name ? (
+            <Text style={styles.academicYear}>Academic Year {receipt.session_name}</Text>
+          ) : null}
         </View>
       </View>
     </View>
@@ -492,7 +494,7 @@ const FeeReceiptPDF = ({ data }) => {
   const items = (receipt.items && receipt.items.length > 0)
     ? receipt.items.map(item => ({
         ...item,
-        head_name: `${item.head_name || 'Fee Item'}${receipt.due_date ? ` (${getFeeMonthLabel(receipt.due_date)})` : ''}`
+        head_name: `${item.head_name || 'Fee Item'}${item.due_date ? ` (${getFeeMonthLabel(item.due_date)})` : (receipt.due_date && receipt.items.length === 1 ? ` (${getFeeMonthLabel(receipt.due_date)})` : '')}`
       }))
     : [{ head_name: formattedFeeName, amount: receipt.amount }];
 

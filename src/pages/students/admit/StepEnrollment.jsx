@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -55,7 +55,7 @@ const StepEnrollment = ({ defaultValues, currentSession, onSubmit, onBack, isPar
   const [loadingS, setLoadingS] = useState(false)
   const [loadingSubj, setLoadingSubj] = useState(false)
 
-  const { register, handleSubmit, watch, setValue, formState: { errors } } = useForm({
+  const { register, handleSubmit, watch, setValue, setError, clearErrors, formState: { errors } } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
       ...defaultValues,
@@ -68,8 +68,11 @@ const StepEnrollment = ({ defaultValues, currentSession, onSubmit, onBack, isPar
   })
 
   const classId = watch('class_id')
+  const sectionId = watch('section_id')
   const subjectIds = watch('subject_ids')
   const selectedClass = classes.find((cls) => String(cls.value) === String(classId))
+  const selectedSection = sections.find((sec) => String(sec.value) === String(sectionId))
+  const prevClassIdRef = useRef(String(defaultValues.class_id || ''))
 
   useEffect(() => {
     getStreams()
@@ -155,42 +158,95 @@ const StepEnrollment = ({ defaultValues, currentSession, onSubmit, onBack, isPar
   }, [])
 
   useEffect(() => {
-    if (!classId) {
+    const normalizedClassId = String(classId || '')
+    const classChanged = prevClassIdRef.current !== normalizedClassId
+
+    if (!normalizedClassId) {
       setSections([])
       setSubjects([])
-      setValue('stream', 'regular')
+      if (classChanged) {
+        setValue('section_id', '')
+        setValue('subject_ids', [])
+        setValue('stream', 'regular')
+        prevClassIdRef.current = ''
+      }
       return
     }
 
-    if (selectedClass?.stream) {
-      setValue('stream', selectedClass.stream)
-    } else {
+    if (classChanged) {
+      setValue('section_id', '')
+      clearErrors('section_id')
+      setValue('subject_ids', [])
       setValue('stream', 'regular')
+      prevClassIdRef.current = normalizedClassId
     }
 
     setLoadingS(true)
-    getSections(classId)
-      .then(r => setSections((r.data || []).map(s => ({ value: String(s.id), label: `Section ${s.name}` }))))
+    getSections(normalizedClassId, currentSession?.id ? { session_id: currentSession.id } : {})
+      .then((r) => {
+        const mapped = (r.data || []).map((s) => {
+          const enrolled = Number(s.enrolled_count || 0)
+          const capacity = Number(s.capacity || 0)
+          const isFull = capacity > 0 && enrolled >= capacity
+          return {
+            value: String(s.id),
+            name: s.name,
+            enrolled_count: enrolled,
+            capacity,
+            isFull,
+            label: `Section ${s.name}${capacity > 0 ? ` (${enrolled}/${capacity}${isFull ? ' - Full' : ''})` : ''}`,
+          }
+        })
+        setSections(mapped)
+      })
       .catch(() => {})
       .finally(() => setLoadingS(false))
 
     // Fetch subjects for this class
     setLoadingSubj(true)
-    getSubjects(classId)
-      .then(r => {
+    getSubjects(normalizedClassId)
+      .then((r) => {
         const subjList = r.data || []
         setSubjects(subjList)
-        // Only auto-select core subjects if the user hasn't already made a selection
-        // for this exact class (prevents wiping electives when navigating back to this step)
+        // Auto-select core subjects when switching to a class (or if none were chosen yet)
         const existingIds = watch('subject_ids') ?? []
-        if (existingIds.length === 0) {
-          const coreSubjectIds = subjList.filter(s => s.is_core).map(s => String(s.id))
+        if (classChanged || (existingIds.length === 0 && !Array.isArray(defaultValues.subject_ids))) {
+          const coreSubjectIds = subjList.filter((s) => s.is_core).map((s) => String(s.id))
           setValue('subject_ids', coreSubjectIds)
         }
       })
       .catch(() => {})
       .finally(() => setLoadingSubj(false))
-  }, [classId, selectedClass?.stream, setValue])
+  }, [classId, currentSession?.id, setValue, clearErrors])
+
+  useEffect(() => {
+    if (selectedClass?.stream) {
+      setValue('stream', selectedClass.stream)
+    } else if (!watch('stream')) {
+      setValue('stream', 'regular')
+    }
+  }, [selectedClass?.stream, setValue, watch])
+
+  const handleStepSubmit = (data) => {
+    if (selectedSection?.isFull) {
+      setError('section_id', {
+        type: 'manual',
+        message: `Section ${selectedSection.name} is at full capacity (${selectedSection.enrolled_count}/${selectedSection.capacity}). Choose another section.`,
+      })
+      return
+    }
+    const selectedSubjectNames = subjects
+      .filter((s) => (data.subject_ids || []).includes(String(s.id)))
+      .map((s) => s.name)
+    onSubmit({
+      ...data,
+      _preview: {
+        class_name: selectedClass?.label || '',
+        section_name: selectedSection ? `Section ${selectedSection.name}` : '',
+        subject_names: selectedSubjectNames,
+      },
+    })
+  }
 
   const toggleSubject = (subjectId) => {
     const current = subjectIds || []
@@ -202,7 +258,7 @@ const StepEnrollment = ({ defaultValues, currentSession, onSubmit, onBack, isPar
 
   return (
     <>
-      <form onSubmit={handleSubmit(onSubmit)}>
+      <form onSubmit={handleSubmit(handleStepSubmit)}>
         <div
           className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-3xl p-8 space-y-6 shadow-xl shadow-indigo-500/5"
         >
@@ -269,7 +325,9 @@ const StepEnrollment = ({ defaultValues, currentSession, onSubmit, onBack, isPar
               options={sections}
               placeholder={!classId ? 'Select class first' : loadingS ? 'Loading…' : 'Select section'}
               disabled={!classId || loadingS || !currentSession}
-              {...register('section_id')}
+              {...register('section_id', {
+                onChange: () => clearErrors('section_id'),
+              })}
             />
             <div className="space-y-2">
               <div className="flex items-end gap-2">

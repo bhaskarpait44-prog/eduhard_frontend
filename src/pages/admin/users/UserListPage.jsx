@@ -22,7 +22,7 @@ const ROLE_STYLES = {
   staff       : { label: 'Staff', color: '#0369a1', bg: 'color-mix(in srgb, #0369a1 12%, var(--color-surface-raised))' },
 }
 
-const MANAGED_ROLE_OPTIONS = ['admin', 'teacher', 'accountant', 'student', 'parent', 'staff', 'librarian', 'receptionist']
+const MANAGED_ROLE_OPTIONS = ['admin', 'teacher', 'accountant', 'parent', 'librarian', 'receptionist']
 const DEFAULT_PAGINATION = { page: 1, totalPages: 1, total: 0, perPage: 20 }
 
 const getUserRecordId = (user) => user?.uid ?? user?.id ?? user?.source_id ?? null
@@ -397,12 +397,12 @@ const UserListPage = () => {
             Import Users
           </button>
           <button
-            onClick={() => navigate(roleFilter === 'student' ? ROUTES.STUDENT_NEW : (roleFilter ? `${ROUTES.USER_NEW}?role=${roleFilter}` : ROUTES.USER_NEW))}
+            onClick={() => navigate(roleFilter ? `${ROUTES.USER_NEW}?role=${roleFilter}` : ROUTES.USER_NEW)}
             className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white rounded-xl hover:opacity-90 transition-opacity"
             style={{ backgroundColor: 'var(--color-brand)' }}
           >
             <Plus size={15} />
-            {roleFilter === 'student' ? 'Admit Student' : 'Add New User'}
+            Add New User
           </button>
         </div>
       </div>
@@ -539,10 +539,10 @@ const UserListPage = () => {
                 </button>
               )}
               <button
-                onClick={() => navigate(roleFilter === 'student' ? ROUTES.STUDENT_NEW : (roleFilter ? `${ROUTES.USER_NEW}?role=${roleFilter}` : ROUTES.USER_NEW))}
+                onClick={() => navigate(roleFilter ? `${ROUTES.USER_NEW}?role=${roleFilter}` : ROUTES.USER_NEW)}
                 className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors border border-indigo-700"
               >
-                {roleFilter === 'student' ? 'Admit Student' : 'Create new user'}
+                Create new user
               </button>
             </div>
           </div>

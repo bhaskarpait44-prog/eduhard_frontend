@@ -2,12 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import * as teacherApi from '@/api/teacherApi'
 import { getSubjects } from '@/api/classApi'
 
+const getErrMsg = (err, fallback) =>
+  err?.response?.data?.message || err?.message || fallback
+
 const useHomework = () => {
   const [assignments, setAssignments] = useState([])
   const [subjectsByClass, setSubjectsByClass] = useState({})
   const [homework, setHomework] = useState([])
   const [loadingBase, setLoadingBase] = useState(true)
   const [loadingHomework, setLoadingHomework] = useState(true)
+  const [error, setError] = useState(null)
   const [savingHomework, setSavingHomework] = useState(false)
   const [submissionDrawer, setSubmissionDrawer] = useState({
     loading: false,
@@ -16,23 +20,42 @@ const useHomework = () => {
     summary: null,
   })
 
-  const loadAssignments = useCallback(async () => {
-    const res = await teacherApi.getTeacherMyClasses()
-    const myClass = res?.data?.my_class || []
-    const subjectClasses = res?.data?.subject_classes || []
-    const rows = [...myClass, ...subjectClasses]
-    setAssignments(rows)
-    return rows
-  }, [])
-
   const loadHomework = useCallback(async () => {
     setLoadingHomework(true)
+    setError(null)
     try {
       const res = await teacherApi.getTeacherHomework()
       const rows = res?.data?.homework || []
       setHomework(rows)
       return rows
+    } catch (err) {
+      const msg = getErrMsg(err, 'Unable to load homework list.')
+      setError(msg)
+      throw new Error(msg)
     } finally {
+      setLoadingHomework(false)
+    }
+  }, [])
+
+  const reloadAll = useCallback(async () => {
+    setLoadingBase(true)
+    setLoadingHomework(true)
+    setError(null)
+    try {
+      const [classesRes, homeworkRes] = await Promise.all([
+        teacherApi.getTeacherMyClasses(),
+        teacherApi.getTeacherHomework(),
+      ])
+      const myClass = classesRes?.data?.my_class || []
+      const subjectClasses = classesRes?.data?.subject_classes || []
+      setAssignments([...myClass, ...subjectClasses])
+      setHomework(homeworkRes?.data?.homework || [])
+    } catch (err) {
+      const msg = getErrMsg(err, 'Unable to load homework workspace.')
+      setError(msg)
+      throw new Error(msg)
+    } finally {
+      setLoadingBase(false)
       setLoadingHomework(false)
     }
   }, [])
@@ -40,29 +63,31 @@ const useHomework = () => {
   useEffect(() => {
     let active = true
 
-    const load = async () => {
-      setLoadingBase(true)
-      try {
-        const [assignmentRows, homeworkRows] = await Promise.all([
-          loadAssignments(),
-          loadHomework(),
-        ])
-
+    Promise.all([
+      teacherApi.getTeacherMyClasses(),
+      teacherApi.getTeacherHomework(),
+    ])
+      .then(([classesRes, homeworkRes]) => {
         if (!active) return
-        setAssignments(assignmentRows)
-        setHomework(homeworkRows)
-      } finally {
-        if (active) setLoadingBase(false)
-      }
-    }
-
-    load().catch(() => {
-      if (active) setLoadingBase(false)
-      if (active) setLoadingHomework(false)
-    })
+        const myClass = classesRes?.data?.my_class || []
+        const subjectClasses = classesRes?.data?.subject_classes || []
+        setAssignments([...myClass, ...subjectClasses])
+        setHomework(homeworkRes?.data?.homework || [])
+        setError(null)
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(getErrMsg(err, 'Unable to load homework workspace.'))
+      })
+      .finally(() => {
+        if (active) {
+          setLoadingBase(false)
+          setLoadingHomework(false)
+        }
+      })
 
     return () => { active = false }
-  }, [loadAssignments, loadHomework])
+  }, [])
 
   const sections = useMemo(() => {
     const map = new Map()
@@ -127,6 +152,8 @@ const useHomework = () => {
         : await teacherApi.createTeacherHomework(payload)
       await loadHomework()
       return res?.data
+    } catch (err) {
+      throw new Error(getErrMsg(err, 'Unable to save homework.'))
     } finally {
       setSavingHomework(false)
     }
@@ -138,6 +165,8 @@ const useHomework = () => {
       const res = await teacherApi.deleteTeacherHomework(homeworkId)
       await loadHomework()
       return res?.data
+    } catch (err) {
+      throw new Error(getErrMsg(err, 'Unable to delete homework.'))
     } finally {
       setSavingHomework(false)
     }
@@ -155,30 +184,42 @@ const useHomework = () => {
       }
       setSubmissionDrawer(payload)
       return payload
-    } catch (error) {
+    } catch (err) {
       setSubmissionDrawer((prev) => ({ ...prev, loading: false }))
-      throw error
+      throw new Error(getErrMsg(err, 'Unable to load submissions.'))
     }
   }, [])
 
   const gradeSubmission = useCallback(async (homeworkId, payload) => {
-    const res = await teacherApi.gradeTeacherHomework(homeworkId, payload)
-    await loadSubmissions(homeworkId)
-    await loadHomework()
-    return res?.data
+    try {
+      const res = await teacherApi.gradeTeacherHomework(homeworkId, payload)
+      await loadSubmissions(homeworkId)
+      await loadHomework()
+      return res?.data
+    } catch (err) {
+      throw new Error(getErrMsg(err, 'Unable to save grade.'))
+    }
   }, [loadHomework, loadSubmissions])
 
   const submitSubmission = useCallback(async (homeworkId, payload) => {
-    const res = await teacherApi.submitTeacherHomework(homeworkId, payload)
-    await loadSubmissions(homeworkId)
-    await loadHomework()
-    return res?.data
+    try {
+      const res = await teacherApi.submitTeacherHomework(homeworkId, payload)
+      await loadSubmissions(homeworkId)
+      await loadHomework()
+      return res?.data
+    } catch (err) {
+      throw new Error(getErrMsg(err, 'Unable to mark submission.'))
+    }
   }, [loadHomework, loadSubmissions])
 
   const sendReminder = useCallback(async (homeworkId) => {
-    const res = await teacherApi.remindTeacherHomework(homeworkId)
-    await loadHomework()
-    return res?.data
+    try {
+      const res = await teacherApi.remindTeacherHomework(homeworkId)
+      await loadHomework()
+      return res?.data
+    } catch (err) {
+      throw new Error(getErrMsg(err, 'Unable to send reminder.'))
+    }
   }, [loadHomework])
 
   const clearSubmissions = useCallback(() => {
@@ -196,10 +237,12 @@ const useHomework = () => {
     homework,
     loadingBase,
     loadingHomework,
+    error,
     savingHomework,
     submissionDrawer,
     getSectionSubjects,
     loadHomework,
+    reloadAll,
     saveHomework,
     cancelHomework,
     loadSubmissions,

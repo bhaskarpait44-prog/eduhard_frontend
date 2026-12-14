@@ -3,7 +3,7 @@ import FeeStructurePage from '@/pages/fees/FeeStructurePage'
 
 const FeeStructureView = () => {
   usePageTitle('Fee Structure')
-  return <FeeStructurePage apiMode="accountant" />
+  return <FeeStructurePage apiMode="accountant" readOnly />
 }
 
 export default FeeStructureView

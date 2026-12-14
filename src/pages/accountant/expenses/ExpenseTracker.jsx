@@ -1,26 +1,20 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Row,
-  Col,
-  Table,
-  Select as AntSelect,
-  Input as AntInput,
-  Modal as AntModal,
-} from 'antd'
-import {
-  BankOutlined,
-  ToolOutlined,
-  ThunderboltOutlined,
-  ContainerOutlined,
-  CalendarOutlined,
-  EllipsisOutlined,
-  SearchOutlined,
-  PlusOutlined,
-  CheckCircleOutlined,
-  CloseCircleOutlined,
-  DeleteOutlined,
-  CreditCardOutlined,
-} from '@ant-design/icons'
+  Landmark,
+  Wrench,
+  Zap,
+  Package,
+  Calendar,
+  MoreHorizontal,
+  Search,
+  Plus,
+  CheckCircle2,
+  XCircle,
+  Trash2,
+  CreditCard,
+  Download,
+  Pencil,
+} from 'lucide-react'
 import usePageTitle from '@/hooks/usePageTitle'
 import useToast from '@/hooks/useToast'
 import useExpenseStore from '@/store/expenseStore'
@@ -30,64 +24,154 @@ import PageHeader from '@/components/ui/PageHeader'
 import Card from '@/components/ui/Card'
 import Badge from '@/components/ui/Badge'
 import StatCard from '@/components/ui/StatCard'
-import UIButton from '@/components/ui/Button'
+import Button from '@/components/ui/Button'
+import Input from '@/components/ui/Input'
+import Select from '@/components/ui/Select'
+import Modal from '@/components/ui/Modal'
+import DataTable from '@/components/ui/DataTable'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
+
+const getToday = () => new Date().toLocaleDateString('en-CA')
 
 const CATEGORY_MAP = {
-  salary:      { label: 'Salary',        icon: BankOutlined },
-  maintenance: { label: 'Maintenance',   icon: ToolOutlined },
-  utilities:   { label: 'Utilities',     icon: ThunderboltOutlined },
-  supplies:    { label: 'Supplies',      icon: ContainerOutlined },
-  events:      { label: 'Events',        icon: CalendarOutlined },
-  misc:        { label: 'Miscellaneous', icon: EllipsisOutlined },
+  salary:      { label: 'Salary',        icon: Landmark },
+  maintenance: { label: 'Maintenance',   icon: Wrench },
+  utilities:   { label: 'Utilities',     icon: Zap },
+  supplies:    { label: 'Supplies',      icon: Package },
+  events:      { label: 'Events',        icon: Calendar },
+  misc:        { label: 'Miscellaneous', icon: MoreHorizontal },
 }
+
+const createInitialForm = () => ({
+  category: 'supplies',
+  amount: '',
+  date: getToday(),
+  description: '',
+  payment_mode: 'Cash',
+})
 
 export default function ExpenseTracker() {
   usePageTitle('Expense Tracker')
   const { toastSuccess, toastError } = useToast()
-  const { expenses, summary, fetchExpenses, fetchSummary, createExpense, updateStatus, deleteExpense, isLoading } = useExpenseStore()
+  const {
+    expenses,
+    summary,
+    fetchPeriodData,
+    createExpense,
+    updateExpense,
+    updateStatus,
+    deleteExpense,
+    isLoading,
+    isSaving,
+  } = useExpenseStore()
 
-  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1)
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear())
+  const now = new Date()
+  const currentYear = now.getFullYear()
+  const yearOptions = useMemo(() => {
+    const years = []
+    for (let y = currentYear - 3; y <= currentYear + 1; y += 1) {
+      years.push({ value: String(y), label: String(y) })
+    }
+    return years
+  }, [currentYear])
+
+  const [selectedMonth, setSelectedMonth] = useState(String(now.getMonth() + 1))
+  const [selectedYear, setSelectedYear] = useState(currentYear)
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
-  const [form, setForm] = useState({
-    category: 'supplies',
-    amount: '',
-    date: new Date().toISOString().split('T')[0],
-    description: '',
-    payment_mode: 'Cash',
-  })
+  const [editingExpense, setEditingExpense] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [form, setForm] = useState(createInitialForm)
+
+  const periodParams = useMemo(
+    () => ({ month: selectedMonth, year: selectedYear }),
+    [selectedMonth, selectedYear]
+  )
+
+  const reloadPeriod = useCallback(() => {
+    fetchPeriodData(periodParams).catch((err) => {
+      toastError(err?.message || 'Failed to load expenses')
+    })
+  }, [fetchPeriodData, periodParams, toastError])
 
   useEffect(() => {
-    fetchExpenses({ month: selectedMonth, year: selectedYear })
-    fetchSummary({ month: selectedMonth, year: selectedYear })
-  }, [selectedMonth, selectedYear, fetchExpenses, fetchSummary])
+    reloadPeriod()
+  }, [reloadPeriod])
 
   const filteredExpenses = useMemo(() => {
-    if (!searchQuery.trim()) return expenses
-    const query = searchQuery.toLowerCase()
-    return expenses.filter(e =>
-      e.description?.toLowerCase().includes(query) ||
-      e.category.toLowerCase().includes(query) ||
-      e.payment_mode?.toLowerCase().includes(query),
-    )
-  }, [expenses, searchQuery])
+    const query = searchQuery.trim().toLowerCase()
+    return expenses.filter((e) => {
+      if (categoryFilter && e.category !== categoryFilter) return false
+      if (statusFilter && e.status !== statusFilter) return false
+      if (
+        query &&
+        !e.description?.toLowerCase().includes(query) &&
+        !e.category?.toLowerCase().includes(query) &&
+        !e.payment_mode?.toLowerCase().includes(query) &&
+        !e.submitted_by_name?.toLowerCase().includes(query)
+      ) {
+        return false
+      }
+      return true
+    })
+  }, [expenses, categoryFilter, statusFilter, searchQuery])
 
-  const totalExpense = useMemo(() =>
-    summary.reduce((acc, curr) => acc + parseFloat(curr.total), 0),
-  [summary])
+  const totals = useMemo(() => {
+    let approvedPaid = 0
+    let paidOnly = 0
+    let pendingAmount = 0
+    let pendingCount = 0
+    for (const s of summary) {
+      approvedPaid += Number(s.total || 0)
+      paidOnly += Number(s.paid_total || 0)
+      pendingAmount += Number(s.pending_total || 0)
+      pendingCount += Number(s.pending_count || 0)
+    }
+    const topCat = summary.reduce((best, curr) =>
+      Number(curr.total || 0) > Number(best?.total || 0) ? curr : best,
+      null
+    )
+    return { approvedPaid, paidOnly, pendingAmount, pendingCount, topCat }
+  }, [summary])
+
+  const openCreateModal = () => {
+    setEditingExpense(null)
+    setForm(createInitialForm())
+    setModalOpen(true)
+  }
+
+  const openEditModal = (record) => {
+    setEditingExpense(record)
+    setForm({
+      category: record.category || 'supplies',
+      amount: String(record.amount || ''),
+      date: record.date || getToday(),
+      description: record.description || '',
+      payment_mode: record.payment_mode || 'Cash',
+    })
+    setModalOpen(true)
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!form.amount || form.amount <= 0) return toastError('Please enter a valid amount')
+    if (!form.amount || Number(form.amount) <= 0) return toastError('Please enter a valid amount')
+    if (!form.description.trim()) return toastError('Please enter a description')
     try {
-      await createExpense(form)
-      toastSuccess('Expense recorded successfully')
+      if (editingExpense) {
+        await updateExpense(editingExpense.id, form)
+        toastSuccess('Expense updated successfully')
+      } else {
+        await createExpense(form)
+        toastSuccess('Expense recorded successfully')
+      }
       setModalOpen(false)
-      setForm({ category: 'supplies', amount: '', date: new Date().toISOString().split('T')[0], description: '', payment_mode: 'Cash' })
-      fetchSummary({ month: selectedMonth, year: selectedYear })
+      setEditingExpense(null)
+      setForm(createInitialForm())
+      reloadPeriod()
     } catch (err) {
-      toastError(err.message || 'Failed to record expense')
+      toastError(err.message || 'Failed to save expense')
     }
   }
 
@@ -95,112 +179,150 @@ export default function ExpenseTracker() {
     try {
       await updateStatus(id, status)
       toastSuccess(`Expense marked as ${status}`)
-      fetchSummary({ month: selectedMonth, year: selectedYear })
+      reloadPeriod()
     } catch (err) {
-      toastError('Failed to update status')
+      toastError(err?.message || 'Failed to update status')
     }
   }
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this expense?')) return
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return
     try {
-      await deleteExpense(id)
+      await deleteExpense(deleteTarget.id)
       toastSuccess('Expense deleted')
-      fetchSummary({ month: selectedMonth, year: selectedYear })
+      setDeleteTarget(null)
+      reloadPeriod()
     } catch (err) {
-      toastError(err.message || 'Failed to delete expense')
+      toastError(err?.message || 'Failed to delete expense')
     }
   }
 
-  const tableColumns = [
+  const handleExportCsv = () => {
+    if (filteredExpenses.length === 0) return toastError('No expense records to export')
+    const headers = ['Date', 'Category', 'Description', 'Payment Mode', 'Amount', 'Status', 'Submitted By', 'Approved By']
+    const csvLines = [
+      headers.join(','),
+      ...filteredExpenses.map((row) => [
+        row.date || '',
+        CATEGORY_MAP[row.category]?.label || row.category,
+        row.description || '',
+        row.payment_mode || '',
+        Number(row.amount || 0).toFixed(2),
+        row.status || '',
+        row.submitted_by_name || '',
+        row.approved_by_name || '',
+      ].map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')),
+    ]
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `expenses-${selectedYear}-${selectedMonth}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+    toastSuccess(`Exported ${filteredExpenses.length} expense(s)`)
+  }
+
+  const columns = [
     {
-      title: 'Date & Description',
-      key: 'description',
+      header: 'Date & Description',
       render: (_, record) => (
         <div>
           <p className="text-sm font-medium mb-0.5" style={{ color: 'var(--color-text-primary)' }}>
             {record.description || 'No description'}
           </p>
-          <div className="flex items-center gap-2 text-xs mt-1" style={{ color: 'var(--color-text-muted)' }}>
-            <CalendarOutlined /> {formatDate(record.date, 'short')}
+          <div className="flex flex-wrap items-center gap-2 text-xs mt-1" style={{ color: 'var(--color-text-muted)' }}>
+            <span className="inline-flex items-center gap-1">
+              <Calendar size={12} /> {formatDate(record.date, 'short')}
+            </span>
             {record.payment_mode && (
-              <>
-                <span className="w-1 h-1 rounded-full" style={{ backgroundColor: 'var(--color-border)' }} />
-                <CreditCardOutlined /> {record.payment_mode}
-              </>
+              <span className="inline-flex items-center gap-1">
+                · <CreditCard size={12} /> {record.payment_mode}
+              </span>
+            )}
+            {record.submitted_by_name && (
+              <span>· By {record.submitted_by_name}</span>
+            )}
+            {record.approved_by_name && (
+              <span>· Reviewed by {record.approved_by_name}</span>
             )}
           </div>
         </div>
       ),
     },
     {
-      title: 'Category',
-      dataIndex: 'category',
-      key: 'category',
+      header: 'Category',
+      accessor: 'category',
       render: (cat) => {
         const conf = CATEGORY_MAP[cat] || CATEGORY_MAP.misc
         return <Badge variant={expenseCategoryBadge(cat)}>{conf.label}</Badge>
       },
     },
     {
-      title: 'Amount',
-      dataIndex: 'amount',
-      key: 'amount',
-      align: 'right',
+      header: 'Amount',
+      accessor: 'amount',
+      className: 'text-right',
       render: (val) => (
-        <span className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+        <span className="text-sm font-semibold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
           {formatCurrency(val)}
         </span>
       ),
     },
     {
-      title: 'Status',
-      dataIndex: 'status',
-      key: 'status',
+      header: 'Status',
+      accessor: 'status',
       render: (status) => <Badge variant={feeStatusBadge(status)} dot>{status}</Badge>,
     },
     {
-      title: 'Actions',
-      key: 'action',
-      align: 'right',
+      header: 'Actions',
+      className: 'text-right',
       render: (_, record) => (
-        <div className="flex items-center justify-end gap-1">
+        <div className="flex items-center justify-end gap-1.5">
           {record.status === 'submitted' && (
             <>
               <button
                 type="button"
-                onClick={() => handleStatusUpdate(record.id, 'approved')}
-                className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors"
-                style={{ color: 'var(--color-success)' }}
-                title="Approve"
+                disabled={isSaving}
+                onClick={() => openEditModal(record)}
+                className="p-1.5 rounded-lg text-slate-600 hover:bg-surface-raised transition-colors cursor-pointer"
+                title="Edit Expense"
               >
-                <CheckCircleOutlined />
+                <Pencil size={14} />
               </button>
               <button
                 type="button"
+                disabled={isSaving}
+                onClick={() => handleStatusUpdate(record.id, 'approved')}
+                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors cursor-pointer"
+                title="Approve"
+              >
+                <CheckCircle2 size={16} />
+              </button>
+              <button
+                type="button"
+                disabled={isSaving}
                 onClick={() => handleStatusUpdate(record.id, 'rejected')}
-                className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors"
-                style={{ color: 'var(--color-danger)' }}
+                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
                 title="Reject"
               >
-                <CloseCircleOutlined />
+                <XCircle size={16} />
               </button>
             </>
           )}
           {record.status === 'approved' && (
-            <UIButton size="xs" variant="outline" onClick={() => handleStatusUpdate(record.id, 'paid')}>
+            <Button size="xs" variant="outline" disabled={isSaving} onClick={() => handleStatusUpdate(record.id, 'paid')}>
               Mark Paid
-            </UIButton>
+            </Button>
           )}
           {record.status !== 'paid' && (
             <button
               type="button"
-              onClick={() => handleDelete(record.id)}
-              className="w-7 h-7 rounded-lg flex items-center justify-center transition-colors"
-              style={{ color: 'var(--color-danger)' }}
+              disabled={isSaving}
+              onClick={() => setDeleteTarget(record)}
+              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
               title="Delete"
             >
-              <DeleteOutlined />
+              <Trash2 size={15} />
             </button>
           )}
         </div>
@@ -208,170 +330,228 @@ export default function ExpenseTracker() {
     },
   ]
 
-  const monthLabel = new Date(0, selectedMonth - 1).toLocaleString('default', { month: 'long' })
+  const periodLabel = selectedMonth === 'all'
+    ? `Full Year ${selectedYear}`
+    : `${new Date(0, Number(selectedMonth) - 1).toLocaleString('default', { month: 'long' })} ${selectedYear}`
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Expense Tracker"
-        subtitle="Track school expenditures, categories, and vendor approvals"
+        subtitle="Track school expenditures, category breakdowns, and approval workflow"
         action={
           <div className="flex items-center gap-2 flex-wrap">
-            <AntSelect
-              value={selectedMonth}
-              onChange={val => setSelectedMonth(val)}
-              className="min-w-[120px]"
-              options={Array.from({ length: 12 }, (_, i) => ({
-                value: i + 1,
-                label: new Date(0, i).toLocaleString('default', { month: 'long' }),
-              }))}
-            />
-            <AntSelect
-              value={selectedYear}
-              onChange={val => setSelectedYear(val)}
-              className="min-w-[90px]"
-              options={[2024, 2025, 2026].map(y => ({ value: y, label: String(y) }))}
-            />
-            <UIButton variant="primary" icon={PlusOutlined} onClick={() => setModalOpen(true)}>
+            <div className="w-36">
+              <Select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                options={[
+                  { value: 'all', label: 'All Months' },
+                  ...Array.from({ length: 12 }, (_, i) => ({
+                    value: String(i + 1),
+                    label: new Date(0, i).toLocaleString('default', { month: 'long' }),
+                  })),
+                ]}
+              />
+            </div>
+            <div className="w-24">
+              <Select
+                value={String(selectedYear)}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                options={yearOptions}
+              />
+            </div>
+            <Button variant="outline" size="sm" icon={Download} disabled={filteredExpenses.length === 0} onClick={handleExportCsv}>
+              Export CSV
+            </Button>
+            <Button size="sm" icon={Plus} onClick={openCreateModal}>
               Record Expense
-            </UIButton>
+            </Button>
           </div>
         }
       />
 
       {/* Summary Grid */}
-      <Row gutter={[16, 16]}>
-        <Col xs={24} sm={12} lg={6}>
-          <StatCard
-            label="Total Expenses"
-            value={formatCurrency(totalExpense)}
-            sub={`${monthLabel} ${selectedYear}`}
-            color="var(--color-brand)"
-          />
-        </Col>
-        {Object.entries(CATEGORY_MAP).slice(0, 3).map(([key, config]) => {
-          const sum = summary.find(s => s.category === key)?.total || 0
-          return (
-            <Col xs={24} sm={12} lg={6} key={key}>
-              <StatCard
-                label={config.label}
-                value={formatCurrency(sum)}
-                color={`var(--color-${key === 'salary' ? 'success' : key === 'maintenance' ? 'warning' : 'info'})`}
-              />
-            </Col>
-          )
-        })}
-      </Row>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="Approved & Paid"
+          value={formatCurrency(totals.approvedPaid)}
+          sub={periodLabel}
+          color="var(--color-brand)"
+        />
+        <StatCard
+          label="Paid Out"
+          value={formatCurrency(totals.paidOnly)}
+          sub="Disbursed"
+          color="var(--color-success)"
+        />
+        <StatCard
+          label="Pending Approval"
+          value={formatCurrency(totals.pendingAmount)}
+          sub={`${totals.pendingCount} awaiting review`}
+          color={totals.pendingCount > 0 ? 'var(--color-warning)' : undefined}
+        />
+        <StatCard
+          label="Top Category"
+          value={totals.topCat && Number(totals.topCat.total) > 0 ? (CATEGORY_MAP[totals.topCat.category]?.label || totals.topCat.category) : '—'}
+          sub={totals.topCat && Number(totals.topCat.total) > 0 ? formatCurrency(totals.topCat.total) : 'No approved expenses'}
+        />
+      </div>
+
+      {/* Category Breakdown Pills */}
+      <Card title="Category Breakdown (Approved & Paid — click to filter)">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          {Object.entries(CATEGORY_MAP).map(([key, conf]) => {
+            const Icon = conf.icon
+            const row = summary.find((s) => s.category === key)
+            const amt = Number(row?.total || 0)
+            const active = categoryFilter === key
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setCategoryFilter(active ? '' : key)}
+                className={`text-left rounded-xl border p-3 transition-all cursor-pointer ${
+                  active ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20' : 'border-border hover:border-blue-300'
+                }`}
+                style={{ backgroundColor: active ? undefined : 'var(--color-surface-raised)' }}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-medium" style={{ color: 'var(--color-text-muted)' }}>
+                  <span>{conf.label}</span>
+                  <Icon size={13} />
+                </div>
+                <div className="mt-1 text-sm font-bold tabular-nums" style={{ color: 'var(--color-text-primary)' }}>
+                  {formatCurrency(amt)}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </Card>
 
       {/* Records Table */}
       <Card
-        title="Expense Records"
+        title={`Expense Records (${filteredExpenses.length})`}
         headerAction={
-          <AntInput
-            placeholder="Search descriptions..."
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            prefix={<SearchOutlined style={{ color: 'var(--color-text-muted)' }} />}
-            allowClear
-            style={{ width: 220, borderRadius: 10, height: 32, fontSize: 12 }}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-44">
+              <Input
+                placeholder="Search description..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                icon={Search}
+              />
+            </div>
+            <div className="w-36">
+              <Select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                placeholder="All categories"
+                options={Object.entries(CATEGORY_MAP).map(([k, v]) => ({ value: k, label: v.label }))}
+              />
+            </div>
+            <div className="w-32">
+              <Select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                placeholder="All statuses"
+                options={[
+                  { value: 'submitted', label: 'Submitted' },
+                  { value: 'approved', label: 'Approved' },
+                  { value: 'paid', label: 'Paid' },
+                  { value: 'rejected', label: 'Rejected' },
+                ]}
+              />
+            </div>
+          </div>
         }
       >
         <div className="-mx-5 -mb-5">
-          <Table
-            dataSource={filteredExpenses}
-            columns={tableColumns}
-            rowKey="id"
-            pagination={{ pageSize: 15 }}
+          <DataTable
+            columns={columns}
+            data={filteredExpenses}
             loading={isLoading}
-            size="small"
-            rowClassName="transition-colors"
+            emptyMessage="No expense records found for this period."
           />
         </div>
       </Card>
 
-      {/* Record Expense Modal */}
-      <AntModal
+      {/* Record / Edit Expense Modal */}
+      <Modal
         open={modalOpen}
-        onCancel={() => !isLoading && setModalOpen(false)}
-        title={<span className="text-base font-semibold" style={{ color: 'var(--color-text-primary)' }}>Record Expense</span>}
-        footer={null}
-        centered
+        onClose={() => !isSaving && setModalOpen(false)}
+        title={editingExpense ? 'Edit Expense' : 'Record Expense'}
+        size="sm"
       >
-        <form onSubmit={handleSubmit} className="space-y-4 py-3">
-          <Row gutter={16}>
-            <Col span={12}>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--color-text-muted)' }}>Category</label>
-              <AntSelect
-                value={form.category}
-                onChange={val => setForm({ ...form, category: val })}
-                className="w-full"
-                style={{ height: 36 }}
-                options={Object.entries(CATEGORY_MAP).map(([k, v]) => ({ value: k, label: v.label }))}
-              />
-            </Col>
-            <Col span={12}>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--color-text-muted)' }}>Amount</label>
-              <AntInput
-                type="number"
-                step="0.01"
-                min="0"
-                value={form.amount}
-                onChange={e => setForm({ ...form, amount: e.target.value })}
-                placeholder="0.00"
-                required
-                style={{ height: 36 }}
-              />
-            </Col>
-          </Row>
-          <Row gutter={16}>
-            <Col span={12}>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--color-text-muted)' }}>Date</label>
-              <AntInput
-                type="date"
-                value={form.date}
-                onChange={e => setForm({ ...form, date: e.target.value })}
-                required
-                style={{ height: 36 }}
-              />
-            </Col>
-            <Col span={12}>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--color-text-muted)' }}>Payment Mode</label>
-              <AntSelect
-                value={form.payment_mode}
-                onChange={val => setForm({ ...form, payment_mode: val })}
-                className="w-full"
-                style={{ height: 36 }}
-                options={[
-                  { value: 'Cash', label: 'Cash' },
-                  { value: 'Bank Transfer', label: 'Bank Transfer' },
-                  { value: 'UPI', label: 'UPI' },
-                  { value: 'Cheque', label: 'Cheque' },
-                  { value: 'Card', label: 'Card' },
-                ]}
-              />
-            </Col>
-          </Row>
-          <div>
-            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--color-text-muted)' }}>Description</label>
-            <AntInput
-              value={form.description}
-              onChange={e => setForm({ ...form, description: e.target.value })}
-              placeholder="Brief description of the expense..."
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Select
+              label="Category"
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value })}
+              options={Object.entries(CATEGORY_MAP).map(([k, v]) => ({ value: k, label: v.label }))}
+            />
+            <Input
+              label="Amount"
+              type="number"
+              step="0.01"
+              min="0.01"
+              value={form.amount}
+              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              placeholder="0.00"
               required
-              style={{ height: 36 }}
             />
           </div>
-          <div className="pt-3 flex justify-end gap-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
-            <UIButton variant="secondary" type="button" onClick={() => setModalOpen(false)}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Date"
+              type="date"
+              max={getToday()}
+              value={form.date}
+              onChange={(e) => setForm({ ...form, date: e.target.value })}
+              required
+            />
+            <Select
+              label="Payment Mode"
+              value={form.payment_mode}
+              onChange={(e) => setForm({ ...form, payment_mode: e.target.value })}
+              options={[
+                { value: 'Cash', label: 'Cash' },
+                { value: 'Bank Transfer', label: 'Bank Transfer' },
+                { value: 'UPI', label: 'UPI' },
+                { value: 'Cheque', label: 'Cheque' },
+                { value: 'Card', label: 'Card' },
+              ]}
+            />
+          </div>
+          <Input
+            label="Description"
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            placeholder="Brief description of the expense..."
+            required
+          />
+          <div className="pt-3 flex justify-end gap-2 border-t border-border">
+            <Button variant="secondary" type="button" onClick={() => setModalOpen(false)} disabled={isSaving}>
               Cancel
-            </UIButton>
-            <UIButton variant="primary" type="submit" loading={isLoading}>
-              Save Expense
-            </UIButton>
+            </Button>
+            <Button type="submit" loading={isSaving}>
+              {editingExpense ? 'Update Expense' : 'Save Expense'}
+            </Button>
           </div>
         </form>
-      </AntModal>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => !isSaving && setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Expense"
+        description={`Are you sure you want to delete this ${CATEGORY_MAP[deleteTarget?.category]?.label || 'expense'} record (${formatCurrency(deleteTarget?.amount || 0)})?`}
+        confirmLabel="Delete Expense"
+        variant="danger"
+        loading={isSaving}
+      />
     </div>
   )
 }

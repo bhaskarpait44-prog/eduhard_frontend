@@ -30,7 +30,9 @@ const PayslipPrint = ({ payslip }) => {
         </div>
         <div className="text-right">
           <div className="inline-block px-4 py-2 rounded-2xl bg-brand/10 border border-brand/20">
-            <p className="text-[10px] font-black uppercase tracking-widest text-brand">Salary Slip</p>
+            <p className="text-[10px] font-black uppercase tracking-widest text-brand">
+              {payslip.status === 'paid' ? 'Salary Slip' : 'Salary Slip (Preview)'}
+            </p>
             <p className="text-sm font-bold text-brand">{monthName} {payslip.year}</p>
           </div>
         </div>
@@ -71,14 +73,23 @@ const PayslipPrint = ({ payslip }) => {
       </div>
 
       {/* Summary */}
-      <div className="border-t pt-8 flex items-end justify-between" style={{ borderColor: 'var(--color-border)' }}>
+      <div className="border-t pt-8 flex items-end justify-between gap-4" style={{ borderColor: 'var(--color-border)' }}>
         <div>
           <p className="text-[10px] font-black uppercase tracking-widest" style={{ color: 'var(--color-text-muted)' }}>Payment Mode</p>
-          <p className="text-sm font-bold mt-1" style={{ color: 'var(--color-text-primary)' }}>{payslip.payment_mode || 'Bank Transfer'}</p>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>Paid on {formatDate(payslip.payment_date, 'long')}</p>
+          <p className="text-sm font-bold mt-1" style={{ color: 'var(--color-text-primary)' }}>
+            {payslip.status === 'paid' ? (payslip.payment_mode || '—') : 'Pending Disbursal'}
+          </p>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
+            {payslip.payment_date ? `Paid on ${formatDate(payslip.payment_date, 'long')}` : 'Not yet disbursed'}
+          </p>
+          {payslip.remarks && (
+            <p className="text-xs mt-1" style={{ color: 'var(--color-text-muted)' }}>Ref: {payslip.remarks}</p>
+          )}
         </div>
         <div className="text-right">
-          <div className="text-[10px] font-black uppercase tracking-[0.2em] mb-1" style={{ color: 'var(--color-text-muted)' }}>Net Salary Disbursed</div>
+          <div className="text-[10px] font-black uppercase tracking-[0.2em] mb-1" style={{ color: 'var(--color-text-muted)' }}>
+            {payslip.status === 'paid' ? 'Net Salary Disbursed' : 'Net Payable Salary'}
+          </div>
           <div className="text-4xl font-black text-brand">{formatCurrency(payslip.net_salary)}</div>
         </div>
       </div>

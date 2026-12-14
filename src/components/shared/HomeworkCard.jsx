@@ -1,13 +1,30 @@
-import { BookOpenText, CalendarClock, CheckCheck, Clock3, MessageSquareMore, Pencil, Send, XCircle, ChevronRight, User2, AlertCircle, CheckCircle2, Clock, Star, Layers } from 'lucide-react'
+import {
+  AlertCircle,
+  BookOpenText,
+  CalendarClock,
+  CheckCheck,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Clock3,
+  Layers,
+  MessageSquareMore,
+  Paperclip,
+  Pencil,
+  Send,
+  Star,
+  User2,
+  XCircle,
+} from 'lucide-react'
 import Badge from '@/components/ui/Badge'
 import Button from '@/components/ui/Button'
 import { formatDate } from '@/utils/helpers'
 
 const TEACHER_STATUS_META = {
-  active: { label: 'Active', variant: 'green' },
-  overdue: { label: 'Overdue', variant: 'red' },
-  completed: { label: 'Completed', variant: 'grey' },
-  cancelled: { label: 'Cancelled', variant: 'dark' },
+  active: { label: 'Active', variant: 'green', accent: '#10b981' },
+  overdue: { label: 'Overdue', variant: 'red', accent: '#ef4444' },
+  completed: { label: 'Completed', variant: 'grey', accent: '#00bc7d' },
+  cancelled: { label: 'Cancelled', variant: 'dark', accent: '#64748b' },
 }
 
 const HomeworkCard = ({
@@ -23,57 +40,93 @@ const HomeworkCard = ({
 }) => {
   if (isTeacher) {
     const status = TEACHER_STATUS_META[item.workflow_status] || TEACHER_STATUS_META.active
+    const totalStudents = Number(item.student_count || 0)
+    const submittedStudents = Number(item.submitted_count || 0)
+    const completionPct = totalStudents > 0 ? Math.min(100, Math.round((submittedStudents / totalStudents) * 100)) : 0
+
     return (
       <article
-        className="rounded-[24px] border p-4 sm:p-5"
-        style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)' }}
+        className="rounded-2xl border p-5 shadow-sm transition-shadow hover:shadow-md space-y-4"
+        style={{
+          borderColor: 'var(--color-border)',
+          backgroundColor: 'var(--color-surface)',
+          borderLeftWidth: '4px',
+          borderLeftColor: status.accent,
+        }}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={status.variant}>{status.label}</Badge>
-              <Badge variant="blue">{item.class_name} {item.section_name}</Badge>
-              <Badge variant="yellow">{item.subject_name}</Badge>
+              <Badge variant={status.variant} size="xs" dot>{status.label}</Badge>
+              <Badge variant="blue" size="xs">{item.class_name} {item.section_name}</Badge>
+              <Badge variant="amber" size="xs">{item.subject_name}</Badge>
+              {item.max_marks != null && (
+                <Badge variant="purple" size="xs">{Number(item.max_marks)} Marks</Badge>
+              )}
             </div>
-            <h3 className="mt-3 text-lg font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+            <h3 className="text-base sm:text-lg font-bold text-text-primary leading-snug">
               {item.title}
             </h3>
-            <p className="mt-2 text-sm line-clamp-2" style={{ color: 'var(--color-text-secondary)' }}>
+            <p className="text-xs sm:text-sm line-clamp-2 leading-relaxed text-text-secondary">
               {item.description}
             </p>
+            {item.attachment_path && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium bg-[var(--color-surface-raised)] border-[var(--color-border)] text-text-secondary">
+                <Paperclip size={12} className="shrink-0" />
+                <span className="truncate max-w-xs">{item.attachment_path}</span>
+              </div>
+            )}
           </div>
 
-          <div className="rounded-2xl px-4 py-3 sm:min-w-48" style={{ backgroundColor: 'var(--color-surface-raised)' }}>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--color-text-muted)' }}>
+          <div
+            className="rounded-xl border px-4 py-3 sm:min-w-[195px] shrink-0"
+            style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface-raised)' }}
+          >
+            <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--color-text-muted)' }}>
               Due Date
             </p>
-            <p className="mt-1 text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+            <p className="mt-1 text-sm font-bold text-text-primary">
               {formatDate(item.due_date, 'long')}
             </p>
-            <p className="mt-1 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+            <p className="mt-1 text-xs capitalize text-text-secondary">
               {item.submission_type} submission
-              {item.max_marks != null ? ` | ${Number(item.max_marks)} marks` : ''}
             </p>
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <MiniStat icon={CheckCheck} label="Submitted" value={`${item.submitted_count}/${item.student_count}`} tone="#10b981" />
+        {/* Submission Progress Bar */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-semibold">
+            <span style={{ color: 'var(--color-text-secondary)' }}>Submission Progress</span>
+            <span style={{ color: 'var(--color-text-primary)' }}>
+              {submittedStudents}/{totalStudents} ({completionPct}%)
+            </span>
+          </div>
+          <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--color-surface-raised)' }}>
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{ width: `${completionPct}%`, backgroundColor: status.accent }}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <MiniStat icon={CheckCheck} label="Submitted" value={`${submittedStudents}/${totalStudents}`} tone="#10b981" />
           <MiniStat icon={Clock3} label="Pending" value={String(item.pending_count || 0)} tone="#f59e0b" />
-          <MiniStat icon={BookOpenText} label="Graded" value={String(item.graded_count || 0)} tone="#0f766e" />
+          <MiniStat icon={BookOpenText} label="Graded" value={String(item.graded_count || 0)} tone="#00bc7d" />
           <MiniStat icon={CalendarClock} label="Late" value={String(item.late_count || 0)} tone="#ef4444" />
         </div>
 
-        <div className="mt-4 flex flex-col gap-2 lg:flex-row">
-          <Button variant="primary" fullWidth onClick={() => onViewSubmissions(item)} icon={MessageSquareMore}>
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--color-border)' }}>
+          <Button variant="primary" size="sm" onClick={() => onViewSubmissions(item)} icon={MessageSquareMore}>
             View Submissions
           </Button>
-          <Button variant="secondary" fullWidth onClick={() => onEdit(item)} icon={Pencil}>
+          <Button variant="secondary" size="sm" onClick={() => onEdit(item)} icon={Pencil}>
             Edit
           </Button>
           <Button
             variant="outline"
-            fullWidth
+            size="sm"
             onClick={() => onRemind(item)}
             icon={Send}
             disabled={Number(item.pending_count || 0) === 0 || item.workflow_status === 'cancelled'}
@@ -82,10 +135,11 @@ const HomeworkCard = ({
           </Button>
           <Button
             variant="ghost"
-            fullWidth
+            size="sm"
             onClick={() => onDelete(item)}
             icon={XCircle}
             disabled={item.workflow_status === 'cancelled'}
+            className="text-rose-600 dark:text-rose-400 sm:ml-auto"
           >
             Delete
           </Button>
@@ -285,6 +339,7 @@ const HomeworkCard = ({
   )
 }
 
+// eslint-disable-next-line no-unused-vars
 const MiniStat = ({ icon: Icon, label, value, tone }) => (
   <div className="rounded-2xl border px-3 py-3" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface-raised)' }}>
     <div className="flex items-center gap-2">

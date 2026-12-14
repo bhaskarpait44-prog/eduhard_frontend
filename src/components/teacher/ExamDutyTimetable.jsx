@@ -34,6 +34,24 @@ const getColor = (name) => {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
+const toLocalDateKey = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+const DUTY_BADGE_MAP = {
+  invigilator: {
+    label: 'Invigilator',
+    className: 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400',
+  },
+  subject_teacher: {
+    label: 'Subject Teacher',
+    className: 'bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-400',
+  },
+  class_teacher: {
+    label: 'Class Teacher',
+    className: 'bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400',
+  },
+}
+
 const ExamDutyTimetable = ({ duties = [] }) => {
   // Group duties by week, sorting chronologically
   const weeklyData = useMemo(() => {
@@ -44,12 +62,13 @@ const ExamDutyTimetable = ({ duties = [] }) => {
       if (!dateStr) return
 
       const date = new Date(`${dateStr}T00:00:00`)
+      if (Number.isNaN(date.getTime())) return
       
-      // Find Monday of that week
+      // Find Monday of that week in local calendar time
       const day = date.getDay()
       const diff = date.getDate() - day + (day === 0 ? -6 : 1)
-      const monday = new Date(new Date(date).setDate(diff))
-      const weekKey = monday.toISOString().split('T')[0]
+      const monday = new Date(date.getFullYear(), date.getMonth(), diff)
+      const weekKey = toLocalDateKey(monday)
       
       if (!weeks[weekKey]) {
         weeks[weekKey] = {
@@ -103,7 +122,10 @@ const ExamDutyTimetable = ({ duties = [] }) => {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {week.slots.map((slot, sIndex) => {
               const theme = getColor(slot.subject_name)
-              const isInvigilator = slot.duty_type === 'invigilator'
+              const dutyBadge = DUTY_BADGE_MAP[slot.duty_type] || {
+                label: 'Exam Duty',
+                className: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300',
+              }
               return (
                 <div
                   key={`${slot.exam_subject_id || sIndex}-${sIndex}`}
@@ -120,25 +142,19 @@ const ExamDutyTimetable = ({ duties = [] }) => {
                   />
                   
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider opacity-60" style={{ color: theme.text }}>
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--color-text-muted)]">
                       {slot.exam_name || 'Exam Session'}
                     </span>
-                    {isInvigilator ? (
-                      <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/30 px-2.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">
-                        Invigilator
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-blue-50 dark:bg-blue-950/30 px-2.5 py-0.5 text-[9px] font-bold text-blue-700 dark:text-blue-400 uppercase tracking-wide">
-                        Marker
-                      </span>
-                    )}
+                    <span className={`rounded-full px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wide ${dutyBadge.className}`}>
+                      {dutyBadge.label}
+                    </span>
                   </div>
 
                   <h4 className="text-base font-bold text-[var(--color-text-primary)] leading-tight mb-1">
                     {slot.subject_name}
                   </h4>
                   <p className="text-xs font-medium text-[var(--color-text-secondary)] mb-4">
-                    Class: {slot.class_name}
+                    Class: {slot.class_name}{slot.section_name ? ` (${slot.section_name})` : ''}
                   </p>
 
                   <div className="grid grid-cols-2 gap-3 border-t pt-4" style={{ borderColor: 'var(--color-border)' }}>

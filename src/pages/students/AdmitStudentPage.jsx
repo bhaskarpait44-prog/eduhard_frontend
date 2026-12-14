@@ -9,6 +9,7 @@ import usePageTitle from '@/hooks/usePageTitle'
 import { createEnrollment } from '@/api/enrollmentsApi'
 import { assignSubjects } from '@/api/studentSubjectsApi'
 import { ROUTES, ROLES } from '@/constants/app'
+import { hasPermission, PERMISSION } from '@/utils/permissions'
 import Button from '@/components/ui/Button'
 import StepIdentity from './admit/StepIdentity'
 import StepProfile from './admit/StepProfile'
@@ -17,6 +18,8 @@ import StepDocuments from './admit/StepDocuments'
 import StepAccess from './admit/StepAccess'
 import StepPreview from './admit/StepPreview'
 import StepSuccess from './admit/StepSuccess'
+
+const PARTIAL_STATE_KEY = 'partial_admission_state:v1'
 
 const STEPS = [
   { id: 1, label: 'Identity', desc: 'Basic details' },
@@ -47,24 +50,24 @@ const AdmitStudentPage = () => {
     fetchCurrentSession(true)
   }, [fetchCurrentSession])
 
-  // Save wizard state to sessionStorage when partial success occurs
+  // Save wizard state to sessionStorage when partial success occurs (before completion)
   useEffect(() => {
-    if (admittedStudent) {
-      const { files, ...formDataWithoutFiles } = formData
-      sessionStorage.setItem('partial_admission_state:v1', JSON.stringify({
+    if (admittedStudent && step < 7) {
+      const { files, password, parent_password, ...formDataWithoutFiles } = formData
+      sessionStorage.setItem(PARTIAL_STATE_KEY, JSON.stringify({
         formData: formDataWithoutFiles,
         admittedStudent,
         admittedEnrollmentId,
         step
       }))
     } else {
-      sessionStorage.removeItem('partial_admission_state:v1')
+      sessionStorage.removeItem(PARTIAL_STATE_KEY)
     }
   }, [admittedStudent, formData, admittedEnrollmentId, step])
 
   // Restore wizard state on load if present
   useEffect(() => {
-    const saved = sessionStorage.getItem('partial_admission_state:v1')
+    const saved = sessionStorage.getItem(PARTIAL_STATE_KEY)
     if (saved) {
       try {
         const parsed = JSON.parse(saved)
@@ -78,7 +81,7 @@ const AdmitStudentPage = () => {
             setAdmittedEnrollmentId(parsed.admittedEnrollmentId || null)
             setStep(parsed.step || 3)
           } else {
-            sessionStorage.removeItem('partial_admission_state')
+            sessionStorage.removeItem(PARTIAL_STATE_KEY)
           }
         }
       } catch (e) {
@@ -122,6 +125,12 @@ const AdmitStudentPage = () => {
       payload.append('date_of_birth', allData.date_of_birth)
       payload.append('gender', allData.gender)
       payload.append('aadhar_no', allData.aadhar_no || '')
+      if (allData.password?.trim()) {
+        payload.append('password', allData.password.trim())
+      }
+      if (allData.parent_password?.trim()) {
+        payload.append('parent_password', allData.parent_password.trim())
+      }
       
       const profileData = {
         address: allData.address,
@@ -249,7 +258,7 @@ const AdmitStudentPage = () => {
       }
 
       setStep(7)
-      sessionStorage.removeItem('partial_admission_state')
+      sessionStorage.removeItem(PARTIAL_STATE_KEY)
     } finally {
       setIsSubmitting(false)
     }
@@ -392,7 +401,13 @@ const AdmitStudentPage = () => {
       {step === 6 && (
         <StepPreview
           formData={formData}
+          currentSession={currentSession}
+          isPartialSuccess={!!admittedStudent}
           onBack={goBack}
+          onEditStep={(targetStep) => {
+            if (admittedStudent && targetStep < 3) return
+            setStep(targetStep)
+          }}
           onSubmit={handleSubmit}
           isSaving={isSubmitting}
         />
@@ -400,6 +415,7 @@ const AdmitStudentPage = () => {
       {step === 7 && (
         <StepSuccess
           student={admittedStudent}
+          canViewStudent={isAccountant || hasPermission(user, PERMISSION.STUDENTS_VIEW)}
           onViewStudent={() => navigate(
             isAccountant
               ? ROUTES.ACCOUNTANT_STUDENT_FEES.replace(':id', admittedStudent?.id)
@@ -410,7 +426,7 @@ const AdmitStudentPage = () => {
             setFormData({})
             setAdmitted(null)
             setAdmittedEnrollmentId(null)
-            sessionStorage.removeItem('partial_admission_state')
+            sessionStorage.removeItem(PARTIAL_STATE_KEY)
           }}
         />
       )}

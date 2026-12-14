@@ -3,7 +3,7 @@ import { useEffect, useState, useMemo } from 'react'
 import {
   ChevronLeft, ChevronRight, Plus, MoreVertical, Edit2, Trash2,
   Globe, Lock, Calendar as CalendarIcon, Clock, Users,
-  GraduationCap, Download, List, Sparkles, History, ScrollText
+  GraduationCap, Download, List, Sparkles, History, ScrollText, Search, X
 } from 'lucide-react'
 import {
   format, addMonths, subMonths, startOfMonth, endOfMonth,
@@ -14,7 +14,6 @@ import useAcademicCalendarStore from '@/store/academicCalendarStore'
 import useSessionStore from '@/store/sessionStore'
 import useAuditStore from '@/store/auditStore'
 import { PERMISSION } from '@/utils/permissions'
-import useAuth from '@/hooks/useAuth'
 import usePermissions from '@/hooks/usePermissions'
 import { cn } from '@/utils/helpers'
 import { downloadBlob } from '@/utils/downloadBlob'
@@ -41,10 +40,9 @@ const AUDIENCES = ['everyone', 'students', 'teachers', 'parents', 'staff']
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 const AcademicCalendarPage = () => {
-  const { user } = useAuth()
   const { can } = usePermissions()
   const {
-    events, isLoading, fetchEvents, deleteEvent, publishEvent,
+    events, fetchEvents, deleteEvent, publishEvent,
     filterType, setFilterType, downloadPdf
   } = useAcademicCalendarStore()
   const { sessions, currentSession, fetchSessions, fetchCurrentSession } = useSessionStore()
@@ -54,6 +52,7 @@ const AcademicCalendarPage = () => {
   const [selectedDate, setSelectedDate] = useState(new Date())
   const [viewDate, setViewDate] = useState(new Date())
   const [filterAudience, setFilterAudience] = useState(null)
+  const [searchQuery, setSearchQuery] = useState('')
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingEvent, setEditingEvent] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
@@ -69,18 +68,16 @@ const AcademicCalendarPage = () => {
     }
   }, [viewMode, fetchAuditLogs])
 
+  const activeSessionId = selectedSessionId || currentSession?.id || sessions[0]?.id || ''
+
   useEffect(() => {
     fetchSessions()
     fetchCurrentSession()
-  }, [])
+  }, [fetchSessions, fetchCurrentSession])
 
   useEffect(() => {
-    if (currentSession && !selectedSessionId) setSelectedSessionId(currentSession.id)
-  }, [currentSession])
-
-  useEffect(() => {
-    if (selectedSessionId) fetchEvents(selectedSessionId)
-  }, [selectedSessionId])
+    if (activeSessionId) fetchEvents(activeSessionId)
+  }, [activeSessionId, fetchEvents])
 
   const monthStart = startOfMonth(viewDate)
   const monthEnd = endOfMonth(monthStart)
@@ -92,8 +89,15 @@ const AcademicCalendarPage = () => {
     let list = events
     if (filterType) list = list.filter(e => e.event_type === filterType)
     if (filterAudience) list = list.filter(e => e.audience === filterAudience)
+    const q = searchQuery.trim().toLowerCase()
+    if (q) {
+      list = list.filter(e =>
+        (e.title || '').toLowerCase().includes(q) ||
+        (e.description || '').toLowerCase().includes(q)
+      )
+    }
     return list
-  }, [events, filterType, filterAudience])
+  }, [events, filterType, filterAudience, searchQuery])
 
   const eventsByDate = useMemo(() => {
     const map = {}
@@ -138,11 +142,11 @@ const AcademicCalendarPage = () => {
   }
 
   const handleDownloadPdf = async () => {
-    if (!selectedSessionId) return
+    if (!activeSessionId) return
     setIsDownloading(true)
     try {
-      const blob = await downloadPdf(selectedSessionId, filterType, filterAudience, null, null, viewMode)
-      const sessionName = sessions.find(s => String(s.id) === String(selectedSessionId))?.name || 'Calendar'
+      const blob = await downloadPdf(activeSessionId, filterType, filterAudience, null, null, viewMode)
+      const sessionName = sessions.find(s => String(s.id) === String(activeSessionId))?.name || 'Calendar'
       downloadBlob(blob, `Academic_Calendar_${sessionName.replace(/\s+/g, '_')}.pdf`)
       toast.success('PDF generated successfully')
     } catch (err) {
@@ -170,13 +174,15 @@ const AcademicCalendarPage = () => {
             </h1>
           </div>
           <p className="text-sm text-[var(--color-text-secondary)] pl-11">
-            Plan and manage school-wide academic events.
+            {canCreate || canEdit
+              ? 'Plan and manage school-wide academic events.'
+              : 'View school events, holidays, and exam schedules.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
-            value={selectedSessionId || ''}
+            value={activeSessionId}
             onChange={(e) => setSelectedSessionId(e.target.value)}
             className="h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-xs font-semibold text-[var(--color-text-primary)] shadow-sm outline-none focus:border-[var(--color-brand)] focus:ring-2 focus:ring-[var(--color-brand)]/20"
           >
@@ -230,7 +236,7 @@ const AcademicCalendarPage = () => {
 
           <Button
             onClick={handleDownloadPdf}
-            disabled={isDownloading || !selectedSessionId}
+            disabled={isDownloading || !activeSessionId}
             variant="outline"
             className="h-9 gap-1.5 text-xs font-semibold"
           >
@@ -250,7 +256,28 @@ const AcademicCalendarPage = () => {
       {/* Filters */}
       {viewMode !== 'audit' && (
         <Card className="p-3 space-y-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="relative">
+            <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search events or holidays by title or description..."
+              className="w-full h-9 pl-8 pr-8 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-raised)] text-xs text-[var(--color-text-primary)] outline-none focus:border-[var(--color-brand)]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear event search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-[var(--color-border)]">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)] mr-1">Type</span>
             <button
               onClick={() => setFilterType(null)}
@@ -379,7 +406,7 @@ const AcademicCalendarPage = () => {
                           const type = EVENT_TYPES.find(t => t.id === event.event_type)
                           return (
                             <div
-                              key={event.id}
+                              key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`}
                               className={cn(
                                 "flex items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm",
                                 type?.bg || 'bg-slate-500'
@@ -429,7 +456,7 @@ const AcademicCalendarPage = () => {
                       const type = EVENT_TYPES.find(t => t.id === event.event_type)
                       return (
                         <div
-                          key={event.id}
+                          key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`}
                           className="group relative overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3.5 pl-4 shadow-sm transition-all hover:shadow-md hover:border-[var(--color-brand)]/40"
                         >
                           <span className={cn("absolute left-0 top-0 bottom-0 w-1", type?.bg || 'bg-slate-400')} />
@@ -521,7 +548,7 @@ const AcademicCalendarPage = () => {
                     </div>
                     <p className="text-sm font-semibold text-[var(--color-text-primary)]">No events scheduled</p>
                     <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                      Select another date or add a new event.
+                      {canCreate ? 'Select another date or add a new event.' : 'Select another date to view scheduled events.'}
                     </p>
                     {canCreate && (
                       <Button onClick={handleAddEvent} size="sm" variant="outline" className="mt-4 gap-1.5 text-xs">
@@ -559,13 +586,15 @@ const AcademicCalendarPage = () => {
                   <th className="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Event</th>
                   <th className="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Category</th>
                   <th className="px-4 py-3 text-left text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Audience</th>
-                  <th className="px-4 py-3 text-right text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Actions</th>
+                  {canEdit && (
+                    <th className="px-4 py-3 text-right text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">Actions</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--color-border)]">
                 {filteredEvents.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-16 text-center">
+                    <td colSpan={canEdit ? 6 : 5} className="px-4 py-16 text-center">
                       <div className="inline-flex flex-col items-center gap-2">
                         <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--color-surface-raised)]">
                           <CalendarIcon className="h-5 w-5 text-[var(--color-text-muted)]" />
@@ -587,7 +616,7 @@ const AcademicCalendarPage = () => {
                         : `${format(sd, 'dd MMM')} – ${format(parseISO(event.end_date), 'dd MMM yyyy')}`
 
                       return (
-                        <tr key={event.id} className="group transition-colors hover:bg-[var(--color-surface-raised)]/30">
+                        <tr key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`} className="group transition-colors hover:bg-[var(--color-surface-raised)]/30">
                           <td className="px-4 py-3">
                             <div className="inline-flex flex-col items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 min-w-[52px]">
                               <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
@@ -627,42 +656,44 @@ const AcademicCalendarPage = () => {
                               )}
                             </div>
                           </td>
-                          <td className="px-4 py-3">
-                            <div className="flex items-center justify-end gap-1">
-                              {canEdit && !event.is_readonly && (
-                                <>
-                                  <button
-                                    onClick={() => handleTogglePublish(event.id)}
-                                    className={cn(
-                                      "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-bold transition-all border",
-                                      event.is_published
-                                        ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
-                                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 dark:bg-slate-800/60 dark:text-slate-400 dark:border-slate-700"
-                                    )}
-                                  >
-                                    {event.is_published ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                                    {event.is_published ? 'Published' : 'Draft'}
-                                  </button>
-                                  <IconButton
-                                    onClick={() => handleEditEvent(event)}
-                                    size="sm" variant="ghost"
-                                    className="hover:text-[var(--color-brand)] border border-transparent hover:border-[var(--color-border)]"
-                                    aria-label="Edit"
-                                  >
-                                    <Edit2 className="h-3.5 w-3.5" />
-                                  </IconButton>
-                                  <IconButton
-                                    onClick={() => setDeletingId(event.id)}
-                                    size="sm" variant="ghost"
-                                    className="hover:text-red-500 border border-transparent hover:border-[var(--color-border)]"
-                                    aria-label="Delete"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </IconButton>
-                                </>
-                              )}
-                            </div>
-                          </td>
+                          {canEdit && (
+                            <td className="px-4 py-3">
+                              <div className="flex items-center justify-end gap-1">
+                                {!event.is_readonly && (
+                                  <>
+                                    <button
+                                      onClick={() => handleTogglePublish(event.id)}
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-bold transition-all border",
+                                        event.is_published
+                                          ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900"
+                                          : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 dark:bg-slate-800/60 dark:text-slate-400 dark:border-slate-700"
+                                      )}
+                                    >
+                                      {event.is_published ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                                      {event.is_published ? 'Published' : 'Draft'}
+                                    </button>
+                                    <IconButton
+                                      onClick={() => handleEditEvent(event)}
+                                      size="sm" variant="ghost"
+                                      className="hover:text-[var(--color-brand)] border border-transparent hover:border-[var(--color-border)]"
+                                      aria-label="Edit"
+                                    >
+                                      <Edit2 className="h-3.5 w-3.5" />
+                                    </IconButton>
+                                    <IconButton
+                                      onClick={() => setDeletingId(event.id)}
+                                      size="sm" variant="ghost"
+                                      className="hover:text-red-500 border border-transparent hover:border-[var(--color-border)]"
+                                      aria-label="Delete"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </IconButton>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       )
                     })
@@ -775,7 +806,7 @@ const AcademicCalendarPage = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         event={editingEvent}
-        sessionId={selectedSessionId}
+        sessionId={activeSessionId}
       />
 
       <ConfirmDialog

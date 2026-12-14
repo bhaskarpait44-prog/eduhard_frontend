@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Modal from '../ui/Modal';
 import Input from '../ui/Input';
 import Select from '../ui/Select';
@@ -38,7 +38,7 @@ const BookFormModal = ({ open, onClose, onSubmit, book, loading }) => {
   const [prevBook, setPrevBook] = useState(null);
   const [prevOpen, setPrevOpen] = useState(false);
 
-  const { toastSuccess, toastWarning, toastError } = useToast();
+  const { toastSuccess, toastWarning } = useToast();
   const [lookupLoading, setLookupLoading] = useState(false);
 
   const lookupISBN = async (targetIsbn) => {
@@ -52,7 +52,7 @@ const BookFormModal = ({ open, onClose, onSubmit, book, loading }) => {
     setLookupLoading(true);
     try {
       const { data } = await libraryApi.lookupISBN(cleanIsbn);
-      
+
       if (data) {
         setFormData(prev => ({
           ...prev,
@@ -61,15 +61,21 @@ const BookFormModal = ({ open, onClose, onSubmit, book, loading }) => {
           author: data.author || prev.author,
           publisher: data.publisher || prev.publisher,
           publication_year: data.publication_year || prev.publication_year,
+          category: data.category || prev.category,
           cover_image_url: data.cover_image_url || prev.cover_image_url,
-          description: data.description || prev.description
+          description: data.description || prev.description,
         }));
-        const sourceLabel = data.source === 'open_library' ? 'Open Library' : 'Google Books';
+        const sourceMap = {
+          local_catalog: 'Library Catalog',
+          open_library: 'Open Library',
+          google_books: 'Google Books',
+        };
+        const sourceLabel = sourceMap[data.source] || 'Catalog Lookup';
         toastSuccess(`Book details autofilled from ${sourceLabel}!`);
       }
     } catch (err) {
       console.error('ISBN lookup failed', err);
-      const errMsg = err.response?.data?.message || 'No book metadata found for this ISBN. You can still enter details manually.';
+      const errMsg = err.message || 'No book metadata found for this ISBN. You can still enter details manually.';
       toastWarning(errMsg);
     } finally {
       setLookupLoading(false);
@@ -117,7 +123,24 @@ const BookFormModal = ({ open, onClose, onSubmit, book, loading }) => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onSubmit(formData);
+    if (loading) return;
+    const cleanTitle = formData.title.trim();
+    const cleanAuthor = formData.author.trim();
+    if (!cleanTitle) return toastWarning('Book title is required');
+    if (!cleanAuthor) return toastWarning('Author is required');
+
+    onSubmit({
+      ...formData,
+      title: cleanTitle,
+      author: cleanAuthor,
+      publisher: formData.publisher?.trim() || '',
+      isbn: formData.isbn?.replace(/[\s-]+/g, '').trim() || '',
+      shelf_location: formData.shelf_location?.trim() || '',
+      description: formData.description?.trim() || '',
+      cover_image_url: formData.cover_image_url?.trim() || '',
+      digital_url: formData.digital_url?.trim() || '',
+      total_copies: parseInt(formData.total_copies, 10) || 0,
+    });
   };
 
   return (

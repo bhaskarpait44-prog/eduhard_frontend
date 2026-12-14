@@ -1,12 +1,14 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, CheckCircle2 } from 'lucide-react'
+import { ArrowRight, CheckCircle2, ClipboardCheck } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
 import usePageTitle from '@/hooks/usePageTitle'
 import useToast from '@/hooks/useToast'
 import useAttendance from '@/hooks/useAttendance'
 import AttendanceMarker from '@/components/teacher/AttendanceMarker'
+import PageHeader from '@/components/ui/PageHeader'
 import EmptyState from '@/components/ui/EmptyState'
 import Button from '@/components/ui/Button'
+import Badge from '@/components/ui/Badge'
 
 const MarkAttendance = () => {
   usePageTitle('Mark Attendance')
@@ -15,7 +17,7 @@ const MarkAttendance = () => {
   const { toastSuccess, toastError } = useToast()
   const {
     assignments,
-    todaySchedule,
+    attendanceStatus,
     loadingAssignments,
     markingContext,
     setMarkingContext,
@@ -91,31 +93,64 @@ const MarkAttendance = () => {
   ])
 
   const nextPending = useMemo(() => {
-    const pendingSchedule = todaySchedule.find(
-      (item) =>
-        item.status !== 'done' &&
-        !(
-          String(item.class_id) === String(markingContext.class_id) &&
-          String(item.section_id) === String(markingContext.section_id)
-        )
+    const statusMap = new Map(
+      (attendanceStatus || []).map((row) => [`${row.class_id}:${row.section_id}`, row])
     )
-    if (!pendingSchedule) return null
-
     return (
-      markableAssignments.find(
-        (a) =>
-          String(a.class_id) === String(pendingSchedule.class_id) &&
-          String(a.section_id) === String(pendingSchedule.section_id)
-      ) || null
+      markableAssignments.find((a) => {
+        if (
+          String(a.class_id) === String(markingContext.class_id) &&
+          String(a.section_id) === String(markingContext.section_id)
+        ) {
+          return false
+        }
+        const st = statusMap.get(`${a.class_id}:${a.section_id}`)
+        if (st) {
+          return Number(st.total_students || 0) > Number(st.marked_students || 0)
+        }
+        return !a.today_attendance_marked
+      }) || null
     )
-  }, [todaySchedule, markableAssignments, markingContext.class_id, markingContext.section_id])
+  }, [attendanceStatus, markableAssignments, markingContext.class_id, markingContext.section_id])
+
+  const todayProgress = useMemo(() => {
+    const statusMap = new Map(
+      (attendanceStatus || []).map((row) => [`${row.class_id}:${row.section_id}`, row])
+    )
+    let completed = 0
+    markableAssignments.forEach((a) => {
+      const st = statusMap.get(`${a.class_id}:${a.section_id}`)
+      const isDone = st
+        ? Number(st.total_students || 0) > 0 && Number(st.marked_students || 0) >= Number(st.total_students || 0)
+        : Boolean(a.today_attendance_marked)
+      if (isDone) completed += 1
+    })
+    return { completed, total: markableAssignments.length }
+  }, [attendanceStatus, markableAssignments])
 
   return (
     <div className="max-w-[1400px] mx-auto space-y-6 pb-12">
+      <PageHeader
+        icon={ClipboardCheck}
+        title="Mark Attendance"
+        subtitle="Record and update daily attendance for your assigned class sections"
+        action={
+          todayProgress.total > 0 && (
+            <Badge
+              variant={todayProgress.completed === todayProgress.total ? 'green' : 'amber'}
+              size="md"
+              dot
+            >
+              Today: {todayProgress.completed}/{todayProgress.total} Sections Marked
+            </Badge>
+          )
+        }
+      />
 
       {/* Empty state */}
       {!loadingAssignments && markableAssignments.length === 0 && (
         <EmptyState
+          icon={ClipboardCheck}
           title="No assigned classes"
           description="You can view attendance reports once assigned."
         />
@@ -125,6 +160,7 @@ const MarkAttendance = () => {
       {(loadingAssignments || markableAssignments.length > 0) && (
         <AttendanceMarker
           assignments={markableAssignments}
+          attendanceStatus={attendanceStatus}
           context={markingContext}
           setContext={setMarkingContext}
           payload={studentPayload}
@@ -151,6 +187,7 @@ const MarkAttendance = () => {
               setShowNextPrompt(true)
             } catch (error) {
               toastError(error?.message || 'Failed to submit.')
+              throw error
             }
           }}
         />
@@ -158,21 +195,25 @@ const MarkAttendance = () => {
 
       {/* Next pending — slim inline banner */}
       {showNextPrompt && nextPending && (
-        <div className="rounded-[var(--radius-lg)] border border-emerald-100 bg-emerald-50/60 px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between animate-in fade-in slide-in-from-bottom-2 shadow-sm">
+        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/30 px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
-            <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-            <p className="text-sm font-semibold text-emerald-900 truncate">
-              Attendance saved.{' '}
-              <span className="font-bold underline underline-offset-2">{nextPending.class_name} {nextPending.section_name}</span>{' '}
-              still needs attendance.
-            </p>
+            <div className="h-9 w-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <CheckCircle2 size={18} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-emerald-950 dark:text-emerald-100 truncate">
+                Attendance saved.{' '}
+                <span className="font-bold underline underline-offset-2">{nextPending.class_name} {nextPending.section_name}</span>{' '}
+                still needs attendance today.
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0 pl-7 sm:pl-0">
+          <div className="flex items-center gap-2 shrink-0 pl-12 sm:pl-0">
             <Button
               variant="ghost"
               size="sm"
               onClick={() => setShowNextPrompt(false)}
-              className="text-emerald-700 hover:bg-emerald-100 rounded-lg"
+              className="text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 rounded-xl"
             >
               Dismiss
             </Button>
@@ -188,10 +229,9 @@ const MarkAttendance = () => {
                 }))
                 setShowNextPrompt(false)
               }}
-              className="bg-emerald-600 text-white rounded-lg shadow-sm shadow-emerald-600/20 hover:bg-emerald-700"
               iconRight={<ArrowRight size={14} />}
             >
-              Mark Now
+              Mark Next Section
             </Button>
           </div>
         </div>

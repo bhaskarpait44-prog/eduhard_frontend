@@ -98,19 +98,21 @@ const TimetableToday = ({
                   )}
                 </div>
                 <div className="flex flex-shrink-0 flex-wrap gap-2">
-                  <ActionBtn
-                    icon={ClipboardCheck}
-                    label="Attendance"
-                    onClick={() => onNavigate(ROUTES.TEACHER_ATTENDANCE_MARK, {
-                      state: {
-                        class_id: String(slot.class_id),
-                        section_id: String(slot.section_id),
-                        subject_id: String(slot.subject_id || ''),
-                        assignment_role: 'class_teacher',
-                      },
-                    })}
-                    color="#0f766e"
-                  />
+                  {(slot.can_mark_attendance ?? true) && (
+                    <ActionBtn
+                      icon={ClipboardCheck}
+                      label="Attendance"
+                      onClick={() => onNavigate(ROUTES.TEACHER_ATTENDANCE_MARK, {
+                        state: {
+                          class_id: String(slot.class_id),
+                          section_id: String(slot.section_id),
+                          subject_id: String(slot.subject_id || ''),
+                          assignment_role: 'class_teacher',
+                        },
+                      })}
+                      color="#0f766e"
+                    />
+                  )}
                   <ActionBtn
                     icon={Users}
                     label="Students"

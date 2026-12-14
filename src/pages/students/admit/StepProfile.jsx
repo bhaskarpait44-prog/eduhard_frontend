@@ -46,17 +46,21 @@ const StepProfile = ({ defaultValues, onNext, onBack }) => {
       const res = await api.get('/public/check-uniqueness', {
         params: { field, value }
       })
-      const isParentField = ['parent_email', 'father_phone', 'mother_phone', 'guardian_phone', 'mother_email', 'father_aadhar', 'mother_aadhar', 'guardian_aadhar'].includes(field);
+      const isParentLoginEmail = field === 'parent_email' || field === 'guardian_email'
+      const isParentInfoField = ['father_phone', 'mother_phone', 'guardian_phone', 'mother_email', 'father_aadhar', 'mother_aadhar', 'guardian_aadhar'].includes(field)
       if (!res.data.isUnique) {
-        if (isParentField) {
-          setParentWarnings(prev => ({ ...prev, [field]: 'Matches an existing parent record. This student will be linked to that family account.' }))
+        if (isParentLoginEmail) {
+          setParentWarnings(prev => ({ ...prev, [field]: 'Matches an existing parent login account. This student will link to that family account when used as parent login.' }))
+          clearErrors(field)
+        } else if (isParentInfoField) {
+          setParentWarnings(prev => ({ ...prev, [field]: 'Matches another student record. Family portal linking uses Father\'s / Guardian\'s Login Email.' }))
           clearErrors(field)
         } else {
           setError(field, { type: 'manual', message: `${label} is already taken` })
         }
       } else {
         clearErrors(field)
-        if (isParentField) {
+        if (isParentLoginEmail || isParentInfoField) {
           setParentWarnings(prev => {
             const next = { ...prev }
             delete next[field]
@@ -144,6 +148,14 @@ const StepProfile = ({ defaultValues, onNext, onBack }) => {
             return
           }
         }
+      }
+
+      const studentEmail = data.email?.trim().toLowerCase()
+      const effectiveParentEmail = (data.parent_email || data.guardian_email || data.mother_email)?.trim().toLowerCase()
+      if (studentEmail && effectiveParentEmail && studentEmail === effectiveParentEmail) {
+        setError('email', { type: 'manual', message: 'Student email and parent login email cannot be the same address' })
+        setChecking(false)
+        return
       }
 
       onNext(data)

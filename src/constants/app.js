@@ -154,6 +154,7 @@ export const ROUTES = {
   RECEPTIONIST_DASHBOARD: '/receptionist/dashboard',
   RECEPTIONIST_VISITORS: '/receptionist/visitors',
   RECEPTIONIST_STUDENTS: '/receptionist/students',
+  RECEPTIONIST_ACADEMIC_CALENDAR: '/receptionist/academic-calendar',
   RECEPTIONIST_NOTICES: '/receptionist/notices',
   RECEPTIONIST_PROFILE: '/receptionist/profile',
 

@@ -9,6 +9,7 @@ const libraryApi = {
   updateSettings: (data) => api.put('/library/settings', data),
 
   // Books
+  searchBorrowers: (params) => api.get('/library/borrowers', { params }),
   getBooks: (params) => api.get('/library/books', { params }),
   getBook: (id) => api.get(`/library/books/${id}`),
   createBook: (data) => api.post('/library/books', data),
@@ -35,6 +36,7 @@ const libraryApi = {
   getMyReservations: () => api.get('/library/reservations/my'),
   createReservation: (data) => api.post('/library/reservations', data),
   cancelReservation: (id) => api.patch(`/library/reservations/${id}/cancel`),
+  clearExpiredReservations: () => api.patch('/library/reservations/clear-expired'),
   markReservationReady: (id) => api.patch(`/library/reservations/${id}/ready`),
 };
 

@@ -1,19 +1,27 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
+import { ArrowLeft, FileText } from 'lucide-react'
 import usePageTitle from '@/hooks/usePageTitle'
+import useToast from '@/hooks/useToast'
 import * as accountantApi from '@/api/accountantApi'
 import ReceiptPrint from '@/components/accountant/ReceiptPrint'
-import FeeReceiptDownload from '@/components/pdf/FeeReceiptDownload'
-import { formatCurrency, formatDate } from '@/utils/helpers'
+import { formatCurrency, formatDate, getFeeMonthLabel, getInitials } from '@/utils/helpers'
 import { paymentModeBadge } from '@/utils/feeStatus'
+import PageHeader from '@/components/ui/PageHeader'
+import Card from '@/components/ui/Card'
 import Badge from '@/components/ui/Badge'
+import Button from '@/components/ui/Button'
+import EmptyState from '@/components/ui/EmptyState'
 
-const InfoRow = ({ label, value, accent }) => (
-  <div className="flex items-start justify-between py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
-    <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--color-text-muted)' }}>
+const InfoRow = ({ label, value, mono = false, accent }) => (
+  <div className="flex items-start justify-between gap-4 py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
+    <span className="text-xs font-semibold uppercase tracking-wider shrink-0" style={{ color: 'var(--color-text-muted)' }}>
       {label}
     </span>
-    <span className="text-sm font-semibold text-right" style={{ color: accent || 'var(--color-text-primary)' }}>
+    <span
+      className={`text-sm font-semibold text-right ${mono ? 'font-mono' : ''}`}
+      style={{ color: accent || 'var(--color-text-primary)' }}
+    >
       {value || <span style={{ color: 'var(--color-text-muted)' }}>—</span>}
     </span>
   </div>
@@ -23,42 +31,45 @@ const ReceiptDetail = () => {
   usePageTitle('Receipt Detail')
   const { id } = useParams()
   const navigate = useNavigate()
+  const { toastError } = useToast()
+
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [printMode, setPrintMode] = useState(false)
 
   useEffect(() => {
+    let active = true
     setLoading(true)
     accountantApi
       .getReceiptById(id)
-      .then((response) => setData(response.data))
-      .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [id])
+      .then((response) => {
+        if (active) setData(response.data)
+      })
+      .catch((err) => {
+        if (active) {
+          setData(null)
+          toastError(err?.message || 'Failed to load receipt details')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [id, toastError])
 
   const receipt = data?.receipt
-
-  const handlePrint = () => {
-    setPrintMode(true)
-    setTimeout(() => {
-      window.print()
-      setPrintMode(false)
-    }, 200)
-  }
-
   const modeVariant = paymentModeBadge(receipt?.payment_mode)
 
   if (loading) {
     return (
       <div className="space-y-5">
         <div
-          className="rounded-[28px] border p-5"
+          className="rounded-2xl border p-5"
           style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
         >
           <div className="h-8 w-48 rounded-xl animate-pulse" style={{ backgroundColor: 'var(--color-border)' }} />
         </div>
         <div
-          className="rounded-[28px] border p-6 space-y-4"
+          className="rounded-2xl border p-6 space-y-4"
           style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
         >
           {[1, 2, 3, 4, 5].map((i) => (
@@ -71,157 +82,108 @@ const ReceiptDetail = () => {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div
-        className="rounded-[28px] border p-5 flex items-center justify-between gap-4"
-        style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
-      >
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="w-9 h-9 rounded-full flex items-center justify-center border transition-colors hover:opacity-70"
-            style={{ borderColor: 'var(--color-border)' }}
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <div>
-            <h1 className="text-2xl font-bold" style={{ color: 'var(--color-text-primary)' }}>
-              Receipt Detail
-            </h1>
-            {receipt && (
-              <p className="text-sm mt-0.5 font-bold" style={{ color: 'var(--color-accent-emphasis)' }}>
-                {receipt.receipt_no}
-              </p>
-            )}
+      <PageHeader
+        title="Receipt Detail"
+        subtitle={receipt ? `Receipt #${receipt.receipt_no} · ${formatDate(receipt.payment_date)}` : 'Payment receipt'}
+        action={
+          <div className="flex items-center gap-2">
+            {receipt && <Badge variant="blue">{receipt.receipt_no}</Badge>}
+            <Button variant="secondary" size="sm" icon={ArrowLeft} onClick={() => navigate(-1)}>
+              Back
+            </Button>
           </div>
-        </div>
-
-        {receipt && (
-          <div className="flex items-center gap-3">
-            <FeeReceiptDownload 
-              data={data} 
-              fileName={`Receipt_${receipt.receipt_no}.pdf`} 
-            />
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-medium border transition-colors hover:opacity-80"
-              style={{ borderColor: 'var(--color-border)', color: 'var(--color-text-primary)' }}
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-              </svg>
-              Print
-            </button>
-          </div>
-        )}
-      </div>
+        }
+      />
 
       {receipt ? (
         <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
           {/* Summary sidebar */}
           <div className="lg:col-span-2 space-y-4">
-            {/* Student card */}
-            <div
-              className="rounded-[24px] border p-5"
-              style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
-            >
-              <p className="text-xs font-bold uppercase tracking-widest mb-4" style={{ color: 'var(--color-text-muted)' }}>
-                Student
-              </p>
-              <div className="flex items-center gap-3 mb-4">
+            <Card title="Payment Summary">
+              <div className="flex items-center gap-3 mb-4 pb-4" style={{ borderBottom: '1px solid var(--color-border)' }}>
                 <div
-                  className="w-11 h-11 rounded-2xl flex items-center justify-center text-sm font-bold flex-shrink-0 shadow-sm"
-                  style={{ backgroundColor: 'var(--color-accent-subtle)', color: 'var(--color-accent-emphasis)' }}
+                  className="w-11 h-11 rounded-xl flex items-center justify-center text-sm font-bold shrink-0 text-white"
+                  style={{ backgroundColor: 'var(--color-brand)' }}
                 >
-                  {(receipt.student_name || '?').charAt(0).toUpperCase()}
+                  {getInitials(receipt.student_name)}
                 </div>
-                <div>
-                  <p className="font-bold text-base leading-tight" style={{ color: 'var(--color-text-primary)' }}>
+                <div className="min-w-0">
+                  <p className="font-bold text-base leading-tight truncate" style={{ color: 'var(--color-text-primary)' }}>
                     {receipt.student_name}
                   </p>
-                  <p className="text-sm mt-0.5 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                    {receipt.class_name}
+                  <p className="text-xs mt-0.5 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+                    {receipt.admission_no ? `${receipt.admission_no} · ` : ''}
+                    {receipt.class_name || '-'}{receipt.section_name ? ` Sec ${receipt.section_name}` : ''}
                   </p>
                 </div>
               </div>
               <div>
+                <InfoRow
+                  label="Fee Head"
+                  value={`${receipt.fee_name || 'Fee'}${receipt.due_date ? ` (${getFeeMonthLabel(receipt.due_date)})` : ''}`}
+                />
                 <InfoRow label="Payment Date" value={formatDate(receipt.payment_date)} />
-                <InfoRow label="Generated By" value={receipt.received_by_name} />
+                <InfoRow label="Collected By" value={receipt.received_by_name} />
+                {receipt.transaction_ref && (
+                  <InfoRow label="Reference" value={receipt.transaction_ref} mono />
+                )}
+                {receipt.bank_name && <InfoRow label="Bank" value={receipt.bank_name} />}
+                {receipt.upi_id && <InfoRow label="UPI ID" value={receipt.upi_id} mono />}
                 <div className="flex items-center justify-between py-2.5">
-                  <span className="text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-text-muted)' }}>
+                  <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--color-text-muted)' }}>
                     Mode
                   </span>
-                  <Badge variant={modeVariant}>{receipt.payment_mode}</Badge>
+                  <Badge variant={modeVariant} dot>{receipt.payment_mode}</Badge>
                 </div>
               </div>
-            </div>
+            </Card>
 
-            {/* Amount card */}
-            <div
-              className="rounded-[24px] border p-5"
-              style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
-            >
-              <p className="text-xs font-bold uppercase tracking-widest mb-2" style={{ color: 'var(--color-text-muted)' }}>
-                Total Paid
-              </p>
-              <p className="text-2xl font-bold" style={{ color: 'var(--color-success)' }}>
-                {formatCurrency(receipt.amount)}
-              </p>
-              {receipt.remarks && (
-                <p className="text-sm mt-3 leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
-                  "{receipt.remarks}"
-                </p>
-              )}
-            </div>
+            <Card>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-widest mb-1" style={{ color: 'var(--color-text-muted)' }}>
+                    Total Paid
+                  </p>
+                  <p className="text-2xl font-bold" style={{ color: 'var(--color-success)' }}>
+                    {formatCurrency(receipt.amount)}
+                  </p>
+                </div>
+                {receipt.balance_after !== undefined && (
+                  <div className="text-right">
+                    <p className="text-xs font-bold uppercase tracking-widest mb-1" style={{ color: 'var(--color-text-muted)' }}>
+                      Invoice Balance
+                    </p>
+                    <p
+                      className="text-lg font-bold"
+                      style={{ color: Number(receipt.balance_after) > 0 ? 'var(--color-danger)' : 'var(--color-success)' }}
+                    >
+                      {formatCurrency(receipt.balance_after)}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </Card>
           </div>
 
           {/* Receipt print view */}
           <div className="lg:col-span-3">
-            <div
-              className="rounded-[24px] border overflow-hidden"
-              style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
+            <Card
+              title="Receipt Preview"
+              headerAction={<Badge variant="blue">{receipt.receipt_no}</Badge>}
             >
-              <div className="px-5 py-4 flex items-center justify-between" style={{ borderBottom: '1px solid var(--color-border)' }}>
-                <p className="text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--color-text-muted)' }}>
-                  Receipt Preview
-                </p>
-                <span
-                  className="text-xs font-bold px-2 py-1 rounded-lg"
-                  style={{ backgroundColor: 'var(--color-accent-subtle)', color: 'var(--color-accent-emphasis)' }}
-                >
-                  {receipt.receipt_no}
-                </span>
-              </div>
-              <div className="p-5">
-                <ReceiptPrint receipt={receipt} schoolProfile={data?.school} />
-              </div>
-            </div>
+              <ReceiptPrint receipt={receipt} schoolProfile={data?.school} />
+            </Card>
           </div>
         </div>
       ) : (
-        <div
-          className="rounded-[28px] border p-16 flex flex-col items-center justify-center gap-3"
-          style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)' }}
-        >
-          <svg className="w-10 h-10 opacity-30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-          </svg>
-          <p className="text-sm font-medium" style={{ color: 'var(--color-text-muted)' }}>
-            Receipt not found
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="mt-2 text-sm font-semibold rounded-full px-4 py-2 text-white"
-            style={{ backgroundColor: 'var(--color-brand)' }}
-          >
-            Go Back
-          </button>
-        </div>
+        <Card>
+          <EmptyState
+            icon={FileText}
+            title="Receipt not found"
+            description="The requested receipt could not be found or you do not have permission to view it."
+            action={<Button variant="primary" size="sm" onClick={() => navigate(-1)}>Go Back</Button>}
+          />
+        </Card>
       )}
     </div>
   )

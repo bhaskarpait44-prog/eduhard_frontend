@@ -1,21 +1,31 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import * as accountantApi from '@/api/accountantApi'
 
 const useDefaulters = (params = {}) => {
   const [defaulters, setDefaulters] = useState([])
   const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState(null)
+  const paramsKey = JSON.stringify(params)
+
+  const fetchDefaulters = useCallback(async () => {
+    setIsLoading(true)
+    setError(null)
+    try {
+      const response = await accountantApi.getDefaulters(params)
+      setDefaulters(response.data?.defaulters || [])
+    } catch (err) {
+      setDefaulters([])
+      setError(err?.message || 'Failed to load defaulters')
+    } finally {
+      setIsLoading(false)
+    }
+  }, [paramsKey])
 
   useEffect(() => {
-    let active = true
-    setIsLoading(true)
-    accountantApi.getDefaulters(params)
-      .then((response) => active && setDefaulters(response.data?.defaulters || []))
-      .catch(() => {})
-      .finally(() => active && setIsLoading(false))
-    return () => { active = false }
-  }, [JSON.stringify(params)])
+    fetchDefaulters()
+  }, [fetchDefaulters])
 
-  return { defaulters, isLoading }
+  return { defaulters, isLoading, error, refetch: fetchDefaulters }
 }
 
 export default useDefaulters

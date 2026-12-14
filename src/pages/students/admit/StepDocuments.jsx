@@ -15,7 +15,7 @@ import { SectionHeading } from './StepIdentity'
 import ScannerModal from './ScannerModal'
 import { getScannerDevices } from '@/api/scannerApi'
 
-const DOCUMENT_TYPES = [
+export const DOCUMENT_TYPES = [
   { id: 'photo', label: 'Passport Photo', required: false },
   { id: 'birth_certificate', label: 'Birth Certificate', required: false },
   { id: 'transfer_certificate', label: 'Transfer Certificate', required: false },

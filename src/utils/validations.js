@@ -275,7 +275,7 @@ export const createUserSchema = z.object({
   name: z.string().trim().min(1, 'Name is missing — please enter the full name'),
   email: z.string().trim().email('Email is invalid — please enter a valid email address'),
   phone: phoneSchema,
-  role: z.enum(['admin', 'teacher', 'accountant', 'librarian', 'staff', 'receptionist', 'parent'], {
+  role: z.enum(['admin', 'teacher', 'accountant', 'librarian', 'receptionist', 'parent'], {
     errorMap: (issue, ctx) => {
       if (issue.code === 'invalid_enum_value' || issue.code === 'invalid_type_error') {
         return { message: 'Role is required — please select a role' }

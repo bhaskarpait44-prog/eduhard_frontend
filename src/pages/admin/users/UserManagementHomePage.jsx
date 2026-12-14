@@ -1,6 +1,6 @@
 import { 
   ArrowRight, ShieldCheck, GraduationCap, IndianRupee, 
-  BookOpen, Users, Phone, Heart, UserPlus, FileText, Activity, UserCheck
+  BookOpen, Users, Phone, Heart, UserPlus, FileText, Activity
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
@@ -38,13 +38,6 @@ const USER_GROUPS = [
     icon: BookOpen,
   },
   {
-    role: 'staff',
-    title: 'Support Staff',
-    description: 'Administrative and operational tasks',
-    accent: '#0369a1',
-    icon: Users,
-  },
-  {
     role: 'receptionist',
     title: 'Receptionists',
     description: 'Front desk and inquiry handling',
@@ -57,13 +50,6 @@ const USER_GROUPS = [
     description: 'Parental access for ward tracking',
     accent: '#b45309',
     icon: Heart,
-  },
-  {
-    role: 'student',
-    title: 'Students',
-    description: 'Student portal accounts and results view',
-    accent: '#0284c7',
-    icon: UserCheck,
   },
 ]
 

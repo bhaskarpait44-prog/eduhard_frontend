@@ -2,33 +2,33 @@
 import { create } from 'zustand'
 import * as api from '@/api/auditApi'
 
-const useAuditStore = create((set, get) => ({
+const useAuditStore = create((set) => ({
   logs          : [],
   selectedLog   : null,
   adminActivity : null,
   admins        : [],
+  tables        : [],
   pagination    : { page: 1, perPage: 30, total: 0, totalPages: 1 },
   isLoading     : false,
   error         : null,
 
-  // ── Fetch paginated audit logs ──────────────────────────────────────
   fetchLogs: async (params = {}) => {
     set({ isLoading: true, error: null })
     try {
       const res  = await api.getAuditLogs(params)
       const data = res.data
-      // Handle { logs: [], total: N } or plain array
-      const logs = Array.isArray(data) ? data
-                 : (data?.logs || data?.data || [])
+      const logs = Array.isArray(data) ? data : (data?.logs || data?.data || [])
       const meta = data?.meta || data?.pagination || {}
+      const total = Number(meta.total ?? data?.total ?? logs.length) || 0
+      const perPage = Number(meta.perPage) || Number(params.limit) || 30
 
       set({
         logs,
         pagination: {
-          page      : Number(meta.page)       || Number(params.page) || 1,
-          perPage   : Number(meta.perPage)    || Number(params.limit) || 30,
-          total     : Number(meta.total || data?.total) || logs.length,
-          totalPages: Number(meta.totalPages) || Math.ceil((data?.total || logs.length) / (params.limit || 30)) || 1,
+          page      : Number(meta.page) || Number(params.page) || 1,
+          perPage,
+          total,
+          totalPages: Number(meta.totalPages) || Math.max(Math.ceil(total / perPage), 1),
         },
         isLoading: false,
       })
@@ -39,7 +39,6 @@ const useAuditStore = create((set, get) => ({
     }
   },
 
-  // ── Fetch single log detail ─────────────────────────────────────────
   fetchDetail: async (id) => {
     set({ isLoading: true })
     try {
@@ -47,11 +46,11 @@ const useAuditStore = create((set, get) => ({
       set({ selectedLog: res.data, isLoading: false })
       return res.data
     } catch (err) {
-      set({ isLoading: false }); throw err
+      set({ isLoading: false })
+      throw err
     }
   },
 
-  // ── Fetch admin activity ────────────────────────────────────────────
   fetchAdminActivity: async (adminId, params = {}) => {
     set({ isLoading: true, adminActivity: null })
     try {
@@ -59,11 +58,11 @@ const useAuditStore = create((set, get) => ({
       set({ adminActivity: res.data, isLoading: false })
       return res.data
     } catch (err) {
-      set({ isLoading: false }); throw err
+      set({ isLoading: false })
+      throw err
     }
   },
 
-  // ── Fetch admin list for dropdown ───────────────────────────────────
   fetchAdmins: async () => {
     try {
       const res   = await api.getAdmins()
@@ -73,17 +72,21 @@ const useAuditStore = create((set, get) => ({
     } catch { return [] }
   },
 
+  fetchTables: async () => {
+    try {
+      const res = await api.getAuditTables()
+      const tables = Array.isArray(res.data?.tables) ? res.data.tables : []
+      set({ tables })
+      return tables
+    } catch { return [] }
+  },
+
   clearSelected: () => set({ selectedLog: null }),
 
-  // ── Export all matching logs ────────────────────────────────────────
   exportLogs: async (params = {}) => {
-    try {
-      const res = await api.getAuditLogs({ ...params, export: 'true' })
-      const data = res.data
-      return Array.isArray(data) ? data : (data?.logs || data?.data || [])
-    } catch (err) {
-      throw err
-    }
+    const res = await api.getAuditLogs({ ...params, export: 'true' })
+    const data = res.data
+    return Array.isArray(data) ? data : (data?.logs || data?.data || [])
   },
 }))
 

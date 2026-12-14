@@ -22,8 +22,6 @@ const PermissionTemplatesPage = () => {
     { value: 'accountant', label: 'Accountant' },
     { value: 'receptionist', label: 'Receptionist' },
     { value: 'librarian', label: 'Librarian' },
-    { value: 'staff', label: 'Support Staff' },
-    { value: 'student', label: 'Student' },
     { value: 'parent', label: 'Parent' },
     { value: 'admin', label: 'Admin' },
   ]

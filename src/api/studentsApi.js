@@ -24,7 +24,10 @@ export const previewAdmission      = (data)  => api.post('/students/import/previ
 export const confirmAdmission      = (data)  => api.post('/students/import/confirm', data)
 export const getAdmissionStatus    = (jobId) => api.get(`/students/import/${jobId}/status`)
 
-// ── Documents ─────────────────────────────────────────────────────────────
+// ── Documents & Photo ─────────────────────────────────────────────────────
+export const uploadPhoto    = (id, data)   => api.post(`/students/${id}/photo`, data, {
+  headers: { 'Content-Type': 'multipart/form-data' }
+})
 export const getDocuments   = (id)         => api.get(`/students/${id}/documents`)
 export const uploadDocument = (id, data)   => api.post(`/students/${id}/documents`, data, {
   headers: { 'Content-Type': 'multipart/form-data' }
