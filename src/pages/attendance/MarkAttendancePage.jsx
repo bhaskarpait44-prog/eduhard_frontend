@@ -1,5 +1,5 @@
-import { useMemo, useState, useEffect } from 'react'
-import { CheckCircle2, RefreshCw, Send, Users, Info } from 'lucide-react'
+import { useCallback, useMemo, useState, useEffect } from 'react'
+import { CheckCircle2, RefreshCw, Search, Send, Users, Info } from 'lucide-react'
 import { getClasses, getClassOptions, getSections } from '@/api/classApi'
 import { getClassAttendance } from '@/api/attendanceApi'
 import useAttendanceStore from '@/store/attendanceStore'
@@ -10,8 +10,16 @@ import Button from '@/components/ui/Button'
 import Select from '@/components/ui/Select'
 import Input from '@/components/ui/Input'
 import Badge from '@/components/ui/Badge'
+import Modal from '@/components/ui/Modal'
 import { AttendanceHero, AttendanceMetric, AttendanceSection } from './AttendanceShell'
 import { cn, formatDate, getInitials } from '@/utils/helpers'
+
+const QUICK_UPDATE_REASONS = [
+  'Wrong status marked earlier',
+  'Student came late to class',
+  'Correction requested by class teacher',
+  'Medical or office correction',
+]
 
 const STATUS_OPTIONS = [
   { key: 'present', label: 'P', fullLabel: 'Present', color: '#16a34a', bg: '#f0fdf4', border: '#bbf7d0', badge: 'green' },
@@ -20,7 +28,10 @@ const STATUS_OPTIONS = [
   { key: 'half_day', label: 'H', fullLabel: 'Half Day', color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe', badge: 'blue' },
 ]
 
-const today = () => new Date().toISOString().split('T')[0]
+const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 const MarkAttendancePage = () => {
   usePageTitle('Mark Attendance')
@@ -42,6 +53,8 @@ const MarkAttendancePage = () => {
   const [holidayName, setHolidayName] = useState('')
   const [isNonWorkingDay, setIsNonWorkingDay] = useState(false)
   const [reason, setReason] = useState('')
+  const [reasonModalOpen, setReasonModalOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
 
   useEffect(() => {
     if (!currentSession?.id) {
@@ -55,25 +68,7 @@ const MarkAttendancePage = () => {
       .catch(() => {})
   }, [])
 
-  useEffect(() => {
-    if (classId && sectionId && date && currentSession?.id) {
-      loadStudents()
-    }
-  }, [classId, sectionId, date, currentSession?.id])
-
-  useEffect(() => {
-    if (!classId) {
-      setSections([])
-      setSectionId('')
-      return
-    }
-
-    getSections(classId)
-      .then((response) => setSections((response.data || []).map((section) => ({ value: String(section.id), label: `Section ${section.name}` }))))
-      .catch(() => {})
-  }, [classId])
-
-  const loadStudents = async (isAutoReload = false) => {
+  const loadStudents = useCallback(async (isAutoReload = false) => {
     if (!sectionId) return
     if (!currentSession?.id) {
       toastError('No active session found. Please activate a session first.')
@@ -82,7 +77,7 @@ const MarkAttendancePage = () => {
 
     setLoadingStudents(true)
     setStudents([])
-    
+
     // Only reset feedback flags if this is a fresh manual load
     if (!isAutoReload) {
       setAlreadyMarked(false)
@@ -132,7 +127,24 @@ const MarkAttendancePage = () => {
     } finally {
       setLoadingStudents(false)
     }
-  }
+  }, [classId, sectionId, date, currentSession, toastError])
+
+  useEffect(() => {
+    if (!classId || !sectionId || !date || !currentSession?.id) return
+    let active = true
+    Promise.resolve().then(() => {
+      if (active) loadStudents()
+    })
+    return () => { active = false }
+  }, [classId, sectionId, date, currentSession?.id, loadStudents])
+
+  useEffect(() => {
+    if (!classId) return
+
+    getSections(classId)
+      .then((response) => setSections((response.data || []).map((section) => ({ value: String(section.id), label: `Section ${section.name}` }))))
+      .catch(() => {})
+  }, [classId])
 
   const setStatus = (enrollmentId, status) => {
     setStatuses((previous) => ({ ...previous, [enrollmentId]: status }))
@@ -148,8 +160,14 @@ const MarkAttendancePage = () => {
 
   const requiresReason = date < today() || alreadyMarked
 
-  const handleSubmit = async () => {
+  const submitAttendance = async (overrideReason = null) => {
     if (students.length === 0 || !classId || !sectionId) return
+
+    const finalReason = (overrideReason !== null ? overrideReason : reason).trim()
+    if (requiresReason && finalReason.length < 10) {
+      setReasonModalOpen(true)
+      return
+    }
 
     const records = students.map((student) => ({
       enrollment_id: student.enrollment_id,
@@ -162,17 +180,28 @@ const MarkAttendancePage = () => {
       section_id: sectionId,
       date,
       records,
-      reason: requiresReason ? reason : null,
+      reason: requiresReason ? finalReason : null,
     })
 
     if (result.success) {
-      toastSuccess(`Attendance marked for ${students.length} students`)
+      toastSuccess(alreadyMarked ? `Attendance updated for ${students.length} students` : `Attendance marked for ${students.length} students`)
+      setReasonModalOpen(false)
+      setReason('')
       setSubmitted(true)
       setAlreadyMarked(true)
       loadStudents(true)
     } else {
       toastError(result.message || 'Failed to submit attendance')
     }
+  }
+
+  const handleSubmit = () => {
+    if (students.length === 0 || !classId || !sectionId) return
+    if (requiresReason) {
+      setReasonModalOpen(true)
+      return
+    }
+    submitAttendance()
   }
 
   const counts = useMemo(
@@ -182,6 +211,15 @@ const MarkAttendancePage = () => {
     }, {}),
     [statuses],
   )
+
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return students
+    return students.filter((s) =>
+      String(s.name || '').toLowerCase().includes(q) ||
+      String(s.roll_number || '').toLowerCase().includes(q)
+    )
+  }, [students, searchQuery])
 
   const selectedClassLabel = classes.find((item) => item.value === classId)?.label || 'No class selected'
   const selectedSectionLabel = sections.find((item) => item.value === sectionId)?.label || 'No section selected'
@@ -215,6 +253,7 @@ const MarkAttendancePage = () => {
             value={classId}
             onChange={(event) => {
               setClassId(event.target.value)
+              setSections([])
               setSectionId('')
               setStudents([])
             }}
@@ -269,26 +308,12 @@ const MarkAttendancePage = () => {
               <Button variant="outline" icon={RefreshCw} onClick={markAllPresent} disabled={isHoliday || isNonWorkingDay}>
                 Mark All Present
               </Button>
-              <Button icon={Send} onClick={handleSubmit} loading={isSaving} disabled={isHoliday || isNonWorkingDay || (requiresReason && reason.trim().length < 10)}>
-                Submit Attendance
+              <Button icon={Send} onClick={handleSubmit} loading={isSaving} disabled={isHoliday || isNonWorkingDay}>
+                {alreadyMarked ? 'Update Attendance' : 'Submit Attendance'}
               </Button>
             </>
           )}
         >
-          {requiresReason && (
-            <div className="mb-6 p-5 rounded-2xl border border-orange-200 bg-orange-50/20 max-w-2xl">
-              <label className="block text-xs font-bold text-orange-800 dark:text-orange-300 uppercase tracking-widest mb-2.5">
-                Modification Reason Required (minimum 10 characters)
-              </label>
-              <textarea
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                rows={2}
-                placeholder="Explain why you are editing or marking attendance for a past or pre-marked date..."
-                className="w-full rounded-2xl border border-orange-200 dark:border-orange-800 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-orange-100 dark:focus:ring-orange-900 transition-all bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 font-medium"
-              />
-            </div>
-          )}
 
           <div className="mb-6 p-4 rounded-2xl bg-amber-50/50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-900/50 flex items-start gap-3 max-w-2xl">
             <Info className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" size={16} />
@@ -297,25 +322,43 @@ const MarkAttendancePage = () => {
             </p>
           </div>
 
-          <div className="mb-4 flex flex-wrap gap-2">
-            {STATUS_OPTIONS.map((status) => (
-              <Badge key={status.key} variant={status.badge} size="md">
-                {status.fullLabel}: {counts[status.key] || 0}
-              </Badge>
-            ))}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              {STATUS_OPTIONS.map((status) => (
+                <Badge key={status.key} variant={status.badge} size="md">
+                  {status.fullLabel}: {counts[status.key] || 0}
+                </Badge>
+              ))}
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 opacity-50" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search student or roll no…"
+                className="min-h-9 w-full rounded-xl border pl-8 pr-3 text-xs font-medium"
+                style={{ backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-border)', color: 'var(--color-text-primary)' }}
+              />
+            </div>
           </div>
 
           <div className="overflow-hidden rounded-2xl border" style={{ borderColor: 'var(--color-border)' }}>
-            {students.map((student, index) => (
+            {filteredStudents.map((student, index) => (
               <StudentAttendanceRow
                 key={student.enrollment_id}
                 student={student}
                 status={statuses[student.enrollment_id] || 'present'}
                 onStatusChange={(status) => setStatus(student.enrollment_id, status)}
-                isLast={index === students.length - 1}
+                isLast={index === filteredStudents.length - 1}
                 disabled={isHoliday || isNonWorkingDay}
               />
             ))}
+            {filteredStudents.length === 0 && (
+              <p className="p-6 text-center text-xs font-medium" style={{ color: 'var(--color-text-muted)' }}>
+                No students match &ldquo;{searchQuery}&rdquo;.
+              </p>
+            )}
           </div>
         </AttendanceSection>
       ) : null}
@@ -328,6 +371,96 @@ const MarkAttendancePage = () => {
           </div>
         </AttendanceSection>
       ) : null}
+
+      <Modal
+        open={reasonModalOpen}
+        onClose={() => !isSaving && setReasonModalOpen(false)}
+        title={alreadyMarked ? 'Why are you updating this attendance?' : 'Why are you marking past attendance?'}
+        size="md"
+        footer={(
+          <>
+            <Button variant="secondary" disabled={isSaving} onClick={() => setReasonModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              icon={CheckCircle2}
+              loading={isSaving}
+              disabled={reason.trim().length < 10}
+              onClick={() => submitAttendance(reason)}
+            >
+              {alreadyMarked ? 'Save & Update' : 'Save Attendance'}
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-4">
+          <p className="text-sm leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
+            {alreadyMarked
+              ? 'Attendance for this date is already saved. Please pick a quick reason or write a short note so there is a clear record of the change.'
+              : 'You are marking attendance for a previous date. Please pick a quick reason or write a short note before saving.'}
+          </p>
+
+          <div>
+            <p className="text-xs font-semibold mb-2" style={{ color: 'var(--color-text-muted)' }}>
+              Quick reasons (tap one to fill):
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_UPDATE_REASONS.map((preset) => {
+                const isSelected = reason.trim() === preset
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setReason(preset)}
+                    className={cn(
+                      'rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all',
+                      isSelected ? 'text-white shadow-sm' : 'hover:border-[var(--color-brand)]/50',
+                    )}
+                    style={{
+                      backgroundColor: isSelected ? 'var(--color-brand)' : 'var(--color-surface-raised)',
+                      borderColor: isSelected ? 'var(--color-brand)' : 'var(--color-border)',
+                      color: isSelected ? '#fff' : 'var(--color-text-primary)',
+                    }}
+                  >
+                    {preset}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                Reason note
+              </label>
+              <span
+                className={cn(
+                  'text-xs font-semibold',
+                  reason.trim().length >= 10 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400',
+                )}
+              >
+                {reason.trim().length >= 10
+                  ? 'Looks good'
+                  : `Type ${10 - reason.trim().length} more letter${10 - reason.trim().length === 1 ? '' : 's'}`}
+              </span>
+            </div>
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={3}
+              autoFocus
+              placeholder="Example: Student arrived late, or marked absent by mistake..."
+              className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none focus:border-[var(--color-brand)] transition-colors"
+              style={{
+                backgroundColor: 'var(--color-surface)',
+                borderColor: 'var(--color-border)',
+                color: 'var(--color-text-primary)',
+              }}
+            />
+          </div>
+        </div>
+      </Modal>
     </div>
   )
 }

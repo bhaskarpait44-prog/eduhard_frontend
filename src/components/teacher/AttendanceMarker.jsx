@@ -65,6 +65,13 @@ const STATUS_OPTIONS = [
   },
 ]
 
+const QUICK_UPDATE_REASONS = [
+  'Wrong status marked earlier',
+  'Student came late to class',
+  'Correction after checking register',
+  'Medical or office correction',
+]
+
 const STATUS_BY_KEY = Object.fromEntries(STATUS_OPTIONS.map((o) => [o.key, o]))
 
 const AttendanceMarker = ({
@@ -177,6 +184,8 @@ const AttendanceMarker = ({
     value: `${assignment.is_class_teacher ? 'class_teacher' : 'subject_teacher'}:${assignment.class_id}:${assignment.section_id}:${assignment.subject_id || ''}`,
     label: assignment.is_class_teacher
       ? `${assignment.class_name} ${assignment.section_name} · Class Teacher`
+      : assignment.is_invigilator_today
+      ? `${assignment.class_name} ${assignment.section_name} · Invigilator`
       : `${assignment.class_name} ${assignment.section_name} · ${assignment.subject_name}`,
   }))
 
@@ -931,22 +940,50 @@ const AttendanceMarker = ({
           )}
 
           {needsReason && (
-            <div className="space-y-2 rounded-xl border p-4 border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/25">
+            <div className="space-y-3 rounded-xl border p-4 border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/25">
               <div className="flex items-center justify-between gap-2 text-amber-800 dark:text-amber-300">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider">
-                  <Info size={14} /> Modification Reason Required
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                  <Info size={14} /> Why are you changing this attendance?
                 </span>
-                <span className="text-[11px] font-semibold">
+                <span
+                  className={cn(
+                    'text-[11px] font-semibold',
+                    reason.trim().length >= 10 ? 'text-emerald-700 dark:text-emerald-300' : '',
+                  )}
+                >
                   {reason.trim().length < 10
-                    ? `${10 - reason.trim().length} more chars needed`
-                    : 'Ready'}
+                    ? `Type ${10 - reason.trim().length} more letter${10 - reason.trim().length === 1 ? '' : 's'}`
+                    : 'Looks good'}
                 </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_UPDATE_REASONS.map((preset) => {
+                  const isSelected = reason.trim() === preset
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setReason(preset)}
+                      className={cn(
+                        'rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors',
+                        isSelected ? 'text-white' : '',
+                      )}
+                      style={{
+                        backgroundColor: isSelected ? 'var(--color-brand)' : 'var(--color-surface)',
+                        borderColor: isSelected ? 'var(--color-brand)' : 'var(--color-border)',
+                        color: isSelected ? '#fff' : 'var(--color-text-primary)',
+                      }}
+                    >
+                      {preset}
+                    </button>
+                  )
+                })}
               </div>
               <textarea
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 rows={3}
-                placeholder="Explain why you are modifying or submitting attendance for a past date (min 10 characters)..."
+                placeholder="Tap a quick reason above or type your reason (e.g. Student came late)..."
                 className="w-full rounded-xl px-3.5 py-2.5 text-sm outline-none border border-amber-200 dark:border-amber-800 focus:border-[var(--color-brand)] transition-colors bg-[var(--color-surface)] text-[var(--color-text-primary)]"
               />
             </div>

@@ -32,8 +32,27 @@ const MarkAttendance = () => {
   const autoLoadKeyRef = useRef('')
 
   const markableAssignments = useMemo(() => {
-    return assignments.filter((a) => a.is_class_teacher)
-  }, [assignments])
+    const base = assignments.filter((a) => a.is_class_teacher)
+    const seen = new Set(base.map((a) => `${a.class_id}:${a.section_id}`))
+    ;(attendanceStatus || []).forEach((st) => {
+      const key = `${st.class_id}:${st.section_id}`
+      if ((st.is_class_teacher || st.is_invigilator_today) && !seen.has(key)) {
+        seen.add(key)
+        base.push({
+          class_id: st.class_id,
+          section_id: st.section_id,
+          class_name: st.class_name,
+          section_name: st.section_name,
+          subject_id: null,
+          subject_name: null,
+          is_class_teacher: Boolean(st.is_class_teacher),
+          is_invigilator_today: Boolean(st.is_invigilator_today),
+          today_attendance_marked: Number(st.total_students || 0) > 0 && Number(st.marked_students || 0) >= Number(st.total_students || 0),
+        })
+      }
+    })
+    return base
+  }, [assignments, attendanceStatus])
 
   useEffect(() => {
     const incoming = location.state
@@ -54,6 +73,26 @@ const MarkAttendance = () => {
       assignment_role: match.is_class_teacher ? 'class_teacher' : 'subject_teacher',
     }))
   }, [location.state, loadingAssignments, markableAssignments, setMarkingContext])
+
+  useEffect(() => {
+    if (loadingAssignments || markableAssignments.length === 0) return
+    const hasMatch = markableAssignments.some(
+      (a) =>
+        String(a.class_id) === String(markingContext.class_id) &&
+        String(a.section_id) === String(markingContext.section_id) &&
+        (markingContext.assignment_role === 'class_teacher' ? a.is_class_teacher : !a.is_class_teacher)
+    )
+    if (!hasMatch && !location.state?.class_id) {
+      const first = markableAssignments[0]
+      setMarkingContext((prev) => ({
+        ...prev,
+        class_id: String(first.class_id),
+        section_id: String(first.section_id),
+        subject_id: first.subject_id ? String(first.subject_id) : '',
+        assignment_role: first.is_class_teacher ? 'class_teacher' : 'subject_teacher',
+      }))
+    }
+  }, [loadingAssignments, markableAssignments, markingContext.class_id, markingContext.section_id, markingContext.assignment_role, location.state, setMarkingContext])
 
   useEffect(() => {
     if (loadingAssignments) return
