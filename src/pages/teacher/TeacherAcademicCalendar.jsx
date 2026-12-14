@@ -59,27 +59,29 @@ const TeacherAcademicCalendar = () => {
   const canCreate = can(PERMISSION.CALENDAR_CREATE)
   const canEdit = can(PERMISSION.CALENDAR_EDIT)
 
+  const activeSessionId =
+    selectedSessionId ||
+    currentSession?.id ||
+    sessions.find((s) => s.is_current || s.status === 'active')?.id ||
+    sessions[0]?.id ||
+    ''
+
   useEffect(() => {
     fetchSessions().catch(() => {})
     fetchCurrentSession().catch(() => {})
   }, [fetchSessions, fetchCurrentSession])
 
   useEffect(() => {
-    if (currentSession && !selectedSessionId) {
-      setSelectedSessionId(currentSession.id)
-    } else if (!currentSession && sessions.length > 0 && !selectedSessionId) {
-      const fallback = sessions.find((s) => s.is_current) || sessions[0]
-      if (fallback) setSelectedSessionId(fallback.id)
-    }
-  }, [currentSession, sessions, selectedSessionId])
+    if (!activeSessionId) return
+    fetchEvents(activeSessionId)
+  }, [activeSessionId, fetchEvents])
 
-  useEffect(() => {
-    if (!selectedSessionId) return
-    fetchEvents(selectedSessionId)
+  const handleSessionChange = (nextId) => {
+    setSelectedSessionId(nextId)
     setFilterType(null)
     setFilterAudience(null)
 
-    const targetSession = sessions.find((s) => String(s.id) === String(selectedSessionId))
+    const targetSession = sessions.find((s) => String(s.id) === String(nextId))
     if (targetSession?.start_date && targetSession?.end_date) {
       const start = parseISO(String(targetSession.start_date).slice(0, 10))
       const end = parseISO(String(targetSession.end_date).slice(0, 10))
@@ -89,7 +91,7 @@ const TeacherAcademicCalendar = () => {
         setSelectedDate(start)
       }
     }
-  }, [selectedSessionId, fetchEvents, setFilterType, sessions])
+  }
 
   // Calendar Grid Calculations
   const monthStart = startOfMonth(viewDate)
@@ -129,8 +131,8 @@ const TeacherAcademicCalendar = () => {
   }, [selectedDate, eventsByDate])
 
   const monthEvents = useMemo(() => {
-    const mStart = format(monthStart, 'yyyy-MM-dd')
-    const mEnd = format(monthEnd, 'yyyy-MM-dd')
+    const mStart = format(startOfMonth(viewDate), 'yyyy-MM-dd')
+    const mEnd = format(endOfMonth(viewDate), 'yyyy-MM-dd')
     return filteredEvents
       .filter((e) => {
         const s = String(e.start_date || '').slice(0, 10)
@@ -138,7 +140,7 @@ const TeacherAcademicCalendar = () => {
         return s && s <= mEnd && en >= mStart
       })
       .slice(0, 8)
-  }, [filteredEvents, monthStart, monthEnd])
+  }, [filteredEvents, viewDate])
 
   const handlePrevMonth = () => setViewDate(subMonths(viewDate, 1))
   const handleNextMonth = () => setViewDate(addMonths(viewDate, 1))
@@ -184,11 +186,11 @@ const TeacherAcademicCalendar = () => {
   }
 
   const handleDownloadPdf = async () => {
-    if (!selectedSessionId) return
+    if (!activeSessionId) return
     setIsDownloading(true)
     try {
-      const blob = await downloadPdf(selectedSessionId, filterType, filterAudience, null, null)
-      const sessionName = sessions.find(s => String(s.id) === String(selectedSessionId))?.name || 'Calendar'
+      const blob = await downloadPdf(activeSessionId, filterType, filterAudience, null, null)
+      const sessionName = sessions.find(s => String(s.id) === String(activeSessionId))?.name || 'Calendar'
       downloadBlob(blob, `Academic_Calendar_${sessionName.replace(/\s+/g, '_')}.pdf`)
       toastSuccess('Calendar PDF generated successfully')
     } catch (err) {
@@ -222,12 +224,12 @@ const TeacherAcademicCalendar = () => {
             <select
               className="rounded-2xl border px-3 py-2 text-sm font-semibold outline-none transition-all focus:border-[var(--color-brand)] focus:ring-1 focus:ring-[var(--color-brand)]"
               style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)', color: 'var(--color-text-primary)' }}
-              value={selectedSessionId || ''}
-              onChange={(e) => setSelectedSessionId(e.target.value)}
+              value={activeSessionId}
+              onChange={(e) => handleSessionChange(e.target.value)}
             >
               {sessions.map(s => (
                 <option key={s.id} value={s.id}>
-                  {s.name} {s.is_current ? '(Current)' : ''}
+                  {s.name} {(s.is_current || s.status === 'active') ? '(Active)' : ''}
                 </option>
               ))}
             </select>
@@ -349,8 +351,8 @@ const TeacherAcademicCalendar = () => {
             <AlertTriangle size={16} className="shrink-0" />
             <span>{error}</span>
           </div>
-          {selectedSessionId && (
-            <Button size="xs" variant="secondary" onClick={() => fetchEvents(selectedSessionId)}>
+          {activeSessionId && (
+            <Button size="xs" variant="secondary" onClick={() => fetchEvents(activeSessionId)}>
               Retry
             </Button>
           )}
@@ -413,7 +415,7 @@ const TeacherAcademicCalendar = () => {
 
             {/* Days list */}
             <div className="grid grid-cols-7 bg-[var(--color-border)] gap-[1px]">
-              {calendarDays.map((day, idx) => {
+              {calendarDays.map((day) => {
                 const dateKey = format(day, 'yyyy-MM-dd')
                 const dayEvents = eventsByDate[dateKey] || []
                 const isSelected = isSameDay(day, selectedDate)
@@ -449,7 +451,7 @@ const TeacherAcademicCalendar = () => {
                         const type = EVENT_TYPES.find(t => t.id === event.event_type)
                         return (
                           <div
-                            key={event.id}
+                            key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`}
                             className="flex items-center gap-1 rounded-lg px-2 py-0.5 text-[9px] font-bold text-white truncate shadow-sm"
                             style={{ backgroundColor: event.color || type?.color || '#64748b' }}
                           >
@@ -501,7 +503,7 @@ const TeacherAcademicCalendar = () => {
                   const type = EVENT_TYPES.find(t => t.id === event.event_type)
                   return (
                     <div 
-                      key={event.id}
+                      key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`}
                       className="group relative flex flex-col gap-3 rounded-2xl border p-4 transition-all hover:shadow-md"
                       style={{ 
                         borderColor: 'var(--color-border)',
@@ -561,8 +563,8 @@ const TeacherAcademicCalendar = () => {
                         )}
                       </div>
 
-                      {/* Display publication status if teacher has edit permissions */}
-                      {canEdit && (
+                      {/* Display publication status for editable academic events only (not readonly session holidays) */}
+                      {canEdit && !event.is_readonly && (
                         <div className="mt-1.5 flex items-center justify-between border-t pt-2" style={{ borderColor: 'var(--color-border)' }}>
                           {/* Bug fix 6: show actual event audience instead of hardcoded "(Everyone)" */}
                           <span className="flex items-center gap-1 text-[10px] font-medium" style={{ color: 'var(--color-text-muted)' }}>
@@ -618,7 +620,7 @@ const TeacherAcademicCalendar = () => {
                   const startObj = event.start_date ? parseISO(String(event.start_date).slice(0, 10)) : null
                   return (
                     <button
-                      key={`month-${event.id}`}
+                      key={`month-${event.is_readonly ? 'holiday' : 'event'}-${event.id}`}
                       type="button"
                       onClick={() => startObj && isValid(startObj) && setSelectedDate(startObj)}
                       className="w-full text-left flex items-center justify-between gap-3 rounded-xl border p-3 transition-colors hover:bg-[var(--color-surface-raised)]"
@@ -655,8 +657,9 @@ const TeacherAcademicCalendar = () => {
           isOpen={isModalOpen}
           onClose={() => setIsModalOpen(false)}
           event={editingEvent}
-          sessionId={selectedSessionId}
+          sessionId={activeSessionId}
           defaultDate={selectedDate}
+          session={sessions.find((s) => String(s.id) === String(activeSessionId)) || currentSession}
         />
       )}
 

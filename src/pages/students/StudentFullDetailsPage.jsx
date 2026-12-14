@@ -10,7 +10,7 @@ import usePageTitle from '@/hooks/usePageTitle'
 import useToast from '@/hooks/useToast'
 import Button from '@/components/ui/Button'
 import Badge from '@/components/ui/Badge'
-import { formatDate, getInitials } from '@/utils/helpers'
+import { formatDate, getInitials, getFileUrl } from '@/utils/helpers'
 import { ROUTES } from '@/constants/app'
 import { SectionHeading } from './admit/StepIdentity'
 import * as studentApi from '@/api/studentsApi'
@@ -55,6 +55,7 @@ const StudentFullDetailsPage = () => {
       const settingsRes = await getSettings()
       const schoolData = {
         name: settingsRes.data?.school_name,
+        branch_name: settingsRes.data?.branch_name,
         email: settingsRes.data?.school_email,
         phone: settingsRes.data?.school_phone,
         address: settingsRes.data?.school_address,
@@ -80,8 +81,9 @@ const StudentFullDetailsPage = () => {
 
   const handleOpenDocument = useCallback(async (doc) => {
     try {
-      const response = await api.get(`/uploads/${doc.file_path}`, { responseType: 'blob' })
-      const url = URL.createObjectURL(response.data)
+      const fileUrl = getFileUrl(doc.file_path)
+      const blob = await api.get(fileUrl, { baseURL: '', responseType: 'blob' })
+      const url = URL.createObjectURL(blob)
       window.open(url, '_blank')
       // Revoke after a delay to allow the tab to load
       setTimeout(() => URL.revokeObjectURL(url), 10000)

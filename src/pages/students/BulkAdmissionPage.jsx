@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, Upload, FileSpreadsheet, CheckCircle2,
-  AlertCircle, Download, Loader2, ArrowRight,
+  AlertCircle, AlertTriangle, Download, Loader2, ArrowRight,
 } from 'lucide-react'
 import Papa from 'papaparse'
 import * as api from '@/api/studentsApi'
@@ -12,11 +12,31 @@ import { ROUTES } from '@/constants/app'
 
 const STEPS = ['Download Template', 'Upload File', 'Review & Validate', 'Processing', 'Summary']
 
+const HEADER_ALIASES = {
+  dob_yyyy_mm_dd: 'date_of_birth',
+  father_email_parent_login: 'parent_email',
+  student_phone: 'phone',
+  student_email: 'email',
+  hostel_required_yes_no: 'is_hostel',
+  distance_from_school_km: 'distance_km',
+  prev_year_attendance_days: 'prev_attendance_days',
+}
+
 function parseCSV(text) {
   const result = Papa.parse(text, {
     header: true,
     skipEmptyLines: 'greedy',
-    transformHeader: (h) => h.trim().replace(/^"(.*)"$/, '$1').toLowerCase().replace(/\s+/g, '_').replace(/[^a-z_]/g, '')
+    transformHeader: (h) => {
+      const normalized = h
+        .trim()
+        .replace(/^"(.*)"$/, '$1')
+        .toLowerCase()
+        .replace(/\s+/g, '_')
+        .replace(/[^a-z_]/g, '')
+        .replace(/_+/g, '_')
+        .replace(/^_+|_+$/g, '')
+      return HEADER_ALIASES[normalized] || normalized
+    },
   })
   return result.data
 }
@@ -38,6 +58,7 @@ const BulkAdmissionPage = () => {
   const [isLoading, setIsLoading] = useState(false)
   const [templateData, setTemplateData] = useState(null)
   const [isDownloadingTemplate, setIsDownloadingTemplate] = useState(false)
+  const [showErrorsOnly, setShowErrorsOnly] = useState(false)
 
   useEffect(() => {
     const fetchTemplateInfo = async () => {
@@ -112,6 +133,7 @@ const BulkAdmissionPage = () => {
 
       const result = await api.previewAdmission({ rows })
       setPreview(result.data)
+      setShowErrorsOnly(false)
       setStep(2)
     } catch (e) {
       setParseError(e.message || 'Failed to parse file.')
@@ -126,8 +148,8 @@ const BulkAdmissionPage = () => {
 
     pollRef.current = setInterval(async () => {
       try {
-        // Check timeout (60 seconds)
-        if (Date.now() - pollStartTime.current > 60000) {
+        // Check timeout (120 seconds)
+        if (Date.now() - pollStartTime.current > 120000) {
           clearInterval(pollRef.current)
           pollRef.current = null
           toastError('Import timeout: The process is taking longer than expected. Please check the import status later.')
@@ -177,6 +199,21 @@ const BulkAdmissionPage = () => {
   const validCount = preview?.summary?.valid || 0
   const invalidCount = preview?.summary?.invalid || 0
   const totalCount = preview?.summary?.total || 0
+  const filteredPreviewRows = showErrorsOnly
+    ? (preview?.results || []).filter(r => !r.is_valid)
+    : (preview?.results || [])
+
+  const parsedJobErrors = (() => {
+    const raw = jobStatus?.error_details
+    if (!raw) return []
+    if (Array.isArray(raw)) return raw
+    try {
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  })()
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 px-4 py-6">
@@ -344,6 +381,29 @@ const BulkAdmissionPage = () => {
           </div>
 
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-3xl overflow-hidden shadow-sm">
+            {invalidCount > 0 && (
+              <div className="flex items-center justify-between px-6 py-3 border-b border-gray-100 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/40">
+                <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+                  Showing {filteredPreviewRows.length} of {totalCount} rows
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowErrorsOnly(false)}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${!showErrorsOnly ? 'bg-indigo-600 text-white' : 'text-gray-600 dark:text-gray-300 hover:bg-gray-200/60 dark:hover:bg-gray-700'}`}
+                  >
+                    All ({totalCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowErrorsOnly(true)}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${showErrorsOnly ? 'bg-red-600 text-white' : 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30'}`}
+                  >
+                    Errors Only ({invalidCount})
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="overflow-x-auto max-h-[400px]">
               <table className="w-full text-left">
                 <thead className="sticky top-0 bg-gray-50 dark:bg-gray-900/80 backdrop-blur border-b border-gray-100 dark:border-gray-800 z-10">
@@ -356,8 +416,8 @@ const BulkAdmissionPage = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                  {preview.results.map((row, index) => (
-                    <tr key={index} className={row.is_valid ? 'hover:bg-gray-50 dark:hover:bg-gray-700/30' : 'bg-red-50/30'}>
+                  {filteredPreviewRows.map((row, index) => (
+                    <tr key={index} className={row.is_valid ? 'hover:bg-gray-50 dark:hover:bg-gray-700/30' : 'bg-red-50/30 dark:bg-red-950/10'}>
                       <td className="px-6 py-4 text-xs font-mono font-bold text-gray-400">#{row.row_number}</td>
                       <td className="px-6 py-4">
                         <p className="text-sm font-bold text-gray-800 dark:text-gray-200">{row.data.first_name} {row.data.last_name}</p>
@@ -365,7 +425,7 @@ const BulkAdmissionPage = () => {
                       </td>
                       <td className="px-6 py-4">
                         <span className="text-xs font-semibold text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded">
-                          {row.data.admission_class} · {row.data.section}
+                          {row.data.admission_class}{row.data.stream && row.data.stream !== 'regular' ? ` (${row.data.stream})` : ''} · {row.data.section}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-xs text-gray-500 font-mono">{row.data.date_of_birth}</td>
@@ -375,8 +435,13 @@ const BulkAdmissionPage = () => {
                             <CheckCircle2 size={14} /> Ready
                           </div>
                         ) : (
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-red-500" title={row.errors?.join(', ')}>
-                            <AlertCircle size={14} /> {row.errors?.[0]}
+                          <div className="space-y-1">
+                            {(row.errors || []).map((errMsg, errIdx) => (
+                              <div key={errIdx} className="flex items-start gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400">
+                                <AlertCircle size={13} className="shrink-0 mt-0.5" />
+                                <span>{errMsg}</span>
+                              </div>
+                            ))}
                           </div>
                         )}
                       </td>
@@ -435,14 +500,30 @@ const BulkAdmissionPage = () => {
 
       {step === 4 && (
         <div className="p-10 rounded-3xl text-center bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm animate-in zoom-in-95 duration-300">
-          <div className="w-20 h-20 bg-green-50 dark:bg-green-900/20 rounded-full flex items-center justify-center mx-auto mb-6">
-            <CheckCircle2 size={40} className="text-green-600" />
-          </div>
-          <h2 className="text-2xl font-black mb-2 text-gray-900 dark:text-gray-100">Admission Process Finished</h2>
+          {jobStatus?.failed_count > 0 && jobStatus?.success_count === 0 ? (
+            <div className="w-20 h-20 bg-red-50 dark:bg-red-900/20 rounded-full flex items-center justify-center mx-auto mb-6">
+              <AlertCircle size={40} className="text-red-600" />
+            </div>
+          ) : jobStatus?.failed_count > 0 ? (
+            <div className="w-20 h-20 bg-amber-50 dark:bg-amber-900/20 rounded-full flex items-center justify-center mx-auto mb-6">
+              <AlertTriangle size={40} className="text-amber-600" />
+            </div>
+          ) : (
+            <div className="w-20 h-20 bg-green-50 dark:bg-green-900/20 rounded-full flex items-center justify-center mx-auto mb-6">
+              <CheckCircle2 size={40} className="text-green-600" />
+            </div>
+          )}
+          <h2 className="text-2xl font-black mb-2 text-gray-900 dark:text-gray-100">
+            {jobStatus?.failed_count > 0 && jobStatus?.success_count === 0
+              ? 'Admission Import Failed'
+              : jobStatus?.failed_count > 0
+                ? 'Admission Completed with Warnings'
+                : 'Admission Process Finished'}
+          </h2>
           <p className="text-sm text-gray-500 mb-8 font-medium">Bulk admission task has been processed.</p>
           
           {jobStatus && (
-            <div className="grid grid-cols-2 gap-4 max-w-sm mx-auto mb-10">
+            <div className="grid grid-cols-2 gap-4 max-w-sm mx-auto mb-8">
               <div className="p-6 rounded-2xl bg-green-50 dark:bg-green-900/10 border border-green-100 dark:border-green-900/20">
                 <p className="text-4xl font-black text-green-600">{jobStatus.success_count}</p>
                 <p className="text-[10px] font-bold uppercase tracking-widest text-green-700/60 mt-2">Admitted</p>
@@ -450,6 +531,21 @@ const BulkAdmissionPage = () => {
               <div className={`p-6 rounded-2xl ${jobStatus.failed_count > 0 ? 'bg-red-50 dark:bg-red-900/10 border-red-100 dark:border-red-900/20' : 'bg-gray-50 dark:bg-gray-900 border-gray-100 dark:border-gray-800 opacity-50'}`}>
                 <p className={`text-4xl font-black ${jobStatus.failed_count > 0 ? 'text-red-600' : 'text-gray-400'}`}>{jobStatus.failed_count}</p>
                 <p className={`text-[10px] font-bold uppercase tracking-widest mt-2 ${jobStatus.failed_count > 0 ? 'text-red-700/60' : 'text-gray-400'}`}>Failed</p>
+              </div>
+            </div>
+          )}
+
+          {parsedJobErrors.length > 0 && (
+            <div className="max-w-xl mx-auto mb-8 text-left rounded-2xl border border-red-200 dark:border-red-900/40 bg-red-50/60 dark:bg-red-950/20 p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-red-700 dark:text-red-400 mb-2">
+                Failure Details ({parsedJobErrors.length})
+              </p>
+              <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                {parsedJobErrors.map((item, idx) => (
+                  <div key={idx} className="text-xs text-red-700 dark:text-red-300 bg-white/80 dark:bg-gray-900/50 rounded-lg px-3 py-2 border border-red-100 dark:border-red-900/30">
+                    <span className="font-bold">{item.row}:</span> {item.error}
+                  </div>
+                ))}
               </div>
             </div>
           )}

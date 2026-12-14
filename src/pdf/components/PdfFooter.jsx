@@ -7,24 +7,24 @@ const BORDER = '#E5E7EB';
 const styles = StyleSheet.create({
   footer: {
     position: 'absolute',
-    bottom: 30,
+    bottom: 18,
     left: 30,
     right: 30,
-    borderTopWidth: 1,
+    borderTopWidth: 0.75,
     borderTopColor: BORDER,
-    paddingTop: 8,
+    paddingTop: 6,
     flexDirection: 'row',
     justifyContent: 'space-between',
-    fontSize: 8,
+    fontSize: 7.5,
     color: MUTED,
     fontFamily: 'Helvetica',
   },
 });
 
-const PdfFooter = () => (
+const PdfFooter = ({ brandText = 'EduCore School Management' }) => (
   <View style={styles.footer} fixed>
     <Text render={({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}`} />
-    <Text>EduHard School Management</Text>
+    <Text>{brandText}</Text>
   </View>
 );
 

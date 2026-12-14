@@ -52,29 +52,33 @@ const styles = StyleSheet.create({
   },
   table: {
     display: 'table',
-    width: 'auto',
+    width: '100%',
     marginTop: 10,
   },
   tableHeader: {
     flexDirection: 'row',
     backgroundColor: BRAND,
-    height: 22,
+    minHeight: 24,
     alignItems: 'center',
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
+    borderTopLeftRadius: 4,
+    borderTopRightRadius: 4,
   },
   tableHeaderCell: {
     color: WHITE,
-    fontSize: 8,
+    fontSize: 7.5,
     fontWeight: 'bold',
     fontFamily: 'Helvetica-Bold',
+    paddingRight: 4,
   },
   tableRow: {
     flexDirection: 'row',
     borderBottomWidth: 0.5,
     borderBottomColor: BORDER,
-    minHeight: 25,
+    minHeight: 30,
     alignItems: 'center',
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
   },
   tableRowEven: {
     backgroundColor: WHITE,
@@ -83,25 +87,31 @@ const styles = StyleSheet.create({
     backgroundColor: LIGHT,
   },
   tableCell: {
-    fontSize: 8.5,
+    fontSize: 8,
     color: DARK,
+    paddingRight: 4,
+  },
+  subCell: {
+    fontSize: 6.8,
+    color: MUTED,
+    marginTop: 1.5,
   },
   avatarContainer: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: {
     color: WHITE,
-    fontSize: 8,
+    fontSize: 7.5,
     fontWeight: 'bold',
     fontFamily: 'Helvetica-Bold',
   },
   statusBadge: {
     paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingVertical: 2.5,
     borderRadius: 4,
     fontSize: 7,
     fontWeight: 'bold',
@@ -114,22 +124,35 @@ const styles = StyleSheet.create({
     color: MUTED,
     marginTop: 50,
   },
-  // Column Widths
-  colNo: { width: '25pt', textAlign: 'center' },
-  colAvatar: { width: '30pt', alignItems: 'center' },
-  colName: { width: '140pt' },
-  colEmpId: { width: '75pt' },
-  colDept: { width: '100pt' },
-  colDesig: { width: '110pt' },
-  colEmail: { width: '155pt' },
-  colPhone: { width: '85pt' },
-  colStatus: { width: '62pt', alignItems: 'center' },
+  // Balanced Landscape Column Widths (sum ~742pt <= 781pt printable)
+  colNo: { width: '24pt', textAlign: 'center' },
+  colAvatar: { width: '28pt', alignItems: 'center' },
+  colName: { width: '165pt', paddingRight: 6 },
+  colEmpId: { width: '74pt', paddingRight: 4 },
+  colDept: { width: '130pt', paddingRight: 6 },
+  colQual: { width: '132pt', paddingRight: 6 },
+  colPhone: { width: '76pt', paddingRight: 4 },
+  colJoined: { width: '65pt', paddingRight: 4 },
+  colStatus: { width: '58pt', alignItems: 'center' },
 });
 
-export const TeacherListPDF = ({ teachers, school, session }) => {
+const formatJoined = (val) => {
+  if (!val) return '—';
+  const iso = String(val).slice(0, 10);
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (isNaN(d.getTime())) return String(val);
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+};
+
+export const TeacherListPDF = ({ teachers = [], school, session, filterSummary = '' }) => {
   const activeCount = teachers.filter(t => t.is_active).length;
   const inactiveCount = teachers.length - activeCount;
   const deptCount = new Set(teachers.map(t => t.department).filter(Boolean)).size;
+  const subtitleParts = [
+    `Session: ${session?.name || 'N/A'}`,
+    `Total: ${teachers.length} teachers`,
+    filterSummary || null,
+  ].filter(Boolean);
 
   return (
     <Document>
@@ -137,7 +160,7 @@ export const TeacherListPDF = ({ teachers, school, session }) => {
         <SchoolPdfHeader 
           school={school} 
           title="Teacher Directory" 
-          subtitle={`Session: ${session?.name || 'N/A'}  ·  Total: ${teachers.length} teachers`} 
+          subtitle={subtitleParts.join('  ·  ')} 
         />
 
         <View style={styles.statsBar}>
@@ -160,15 +183,15 @@ export const TeacherListPDF = ({ teachers, school, session }) => {
         </View>
 
         <View style={styles.table}>
-          <View style={styles.tableHeader}>
+          <View style={styles.tableHeader} fixed>
             <Text style={[styles.tableHeaderCell, styles.colNo]}>#</Text>
             <Text style={[styles.tableHeaderCell, styles.colAvatar]}> </Text>
-            <Text style={[styles.tableHeaderCell, styles.colName]}>Teacher Name</Text>
-            <Text style={[styles.tableHeaderCell, styles.colEmpId]}>Employee ID</Text>
-            <Text style={[styles.tableHeaderCell, styles.colDept]}>Department</Text>
-            <Text style={[styles.tableHeaderCell, styles.colDesig]}>Designation</Text>
-            <Text style={[styles.tableHeaderCell, styles.colEmail]}>Email</Text>
+            <Text style={[styles.tableHeaderCell, styles.colName]}>Teacher & Email</Text>
+            <Text style={[styles.tableHeaderCell, styles.colEmpId]}>Emp. ID</Text>
+            <Text style={[styles.tableHeaderCell, styles.colDept]}>Department & Role</Text>
+            <Text style={[styles.tableHeaderCell, styles.colQual]}>Qualification</Text>
             <Text style={[styles.tableHeaderCell, styles.colPhone]}>Phone</Text>
+            <Text style={[styles.tableHeaderCell, styles.colJoined]}>Joined</Text>
             <Text style={[styles.tableHeaderCell, styles.colStatus]}>Status</Text>
           </View>
 
@@ -178,25 +201,37 @@ export const TeacherListPDF = ({ teachers, school, session }) => {
             </View>
           ) : (
             teachers.map((teacher, index) => {
-              const initials = teacher.name?.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
+              const initials = (teacher.name || '?').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
+              const expText = teacher.years_of_experience != null && teacher.years_of_experience !== ''
+                ? `${Number(teacher.years_of_experience)} yrs experience`
+                : null;
               return (
-                <View key={teacher.id} style={[styles.tableRow, index % 2 === 1 ? styles.tableRowOdd : styles.tableRowEven]}>
+                <View key={teacher.uid || teacher.id || index} style={[styles.tableRow, index % 2 === 1 ? styles.tableRowOdd : styles.tableRowEven]} wrap={false}>
                   <Text style={[styles.tableCell, styles.colNo]}>{index + 1}</Text>
-                  <View style={[styles.colAvatar]}>
+                  <View style={styles.colAvatar}>
                     <View style={[styles.avatarContainer, { backgroundColor: getAvatarColor(teacher.name) }]}>
                       <Text style={styles.avatarText}>{initials}</Text>
                     </View>
                   </View>
-                  <Text style={[styles.tableCell, styles.colName]}>{teacher.name || '—'}</Text>
+                  <View style={styles.colName}>
+                    <Text style={[styles.tableCell, { fontFamily: 'Helvetica-Bold' }]}>{teacher.name || '—'}</Text>
+                    <Text style={styles.subCell}>{teacher.email || '—'}</Text>
+                  </View>
                   <Text style={[styles.tableCell, styles.colEmpId]}>{teacher.employee_id || '—'}</Text>
-                  <Text style={[styles.tableCell, styles.colDept]}>{teacher.department || '—'}</Text>
-                  <Text style={[styles.tableCell, styles.colDesig]}>{teacher.designation || '—'}</Text>
-                  <Text style={[styles.tableCell, styles.colEmail]}>{teacher.email || '—'}</Text>
+                  <View style={styles.colDept}>
+                    <Text style={styles.tableCell}>{teacher.department || '—'}</Text>
+                    <Text style={styles.subCell}>{teacher.designation || '—'}</Text>
+                  </View>
+                  <View style={styles.colQual}>
+                    <Text style={styles.tableCell}>{teacher.highest_qualification || '—'}</Text>
+                    {expText && <Text style={styles.subCell}>{expText}</Text>}
+                  </View>
                   <Text style={[styles.tableCell, styles.colPhone]}>{teacher.phone || '—'}</Text>
+                  <Text style={[styles.tableCell, styles.colJoined]}>{formatJoined(teacher.joining_date)}</Text>
                   <View style={styles.colStatus}>
                     <Text style={[
-                      styles.statusBadge, 
-                      teacher.is_active 
+                      styles.statusBadge,
+                      teacher.is_active
                         ? { backgroundColor: BADGE_GREEN_BG, color: BADGE_GREEN_FG }
                         : { backgroundColor: BADGE_GREY_BG, color: BADGE_GREY_FG }
                     ]}>

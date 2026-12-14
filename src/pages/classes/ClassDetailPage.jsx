@@ -395,7 +395,8 @@ const ClassDetailPage=()=>{
         ? `-section-${sections.find(s => String(s.id) === selectedSectionFilter)?.name || selectedSectionFilter}`
         : ''
       const typeSuffix = isSimple ? '-roster' : '-students'
-      const fileName = `${(cls?.name || 'class').replace(/[^a-z0-9-_]+/gi, '-')}${sectionSuffix}${typeSuffix}.pdf`
+      const classLabel = (cls?.display_name || cls?.name || 'class').replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '')
+      const fileName = `${classLabel}${sectionSuffix}${typeSuffix}.pdf`
       downloadBlob(response, fileName)
       toastSuccess(`Class ${isSimple ? 'attendance roster' : 'students'} PDF downloaded.`)
     } catch (err) {

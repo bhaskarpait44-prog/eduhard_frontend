@@ -1,6 +1,5 @@
-﻿import { useEffect, useState } from 'react'
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useMemo } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -14,14 +13,17 @@ import {
   MapPin,
   Pencil,
   Phone,
+  Power,
   ScrollText,
   School2,
+  ShieldCheck,
   Trash2,
   User,
   CheckCircle2,
   Clock,
   BookOpen,
   FileText,
+  XCircle,
 } from 'lucide-react'
 import { pdf } from '@react-pdf/renderer'
 import { TeacherDetailPDF } from '@/pdf/TeacherDetailPDF'
@@ -30,6 +32,7 @@ import api from '@/api/axios'
 import { getSettings } from '@/api/settingsApi'
 import {
   createTeacherControlAssignment,
+  deleteTeacherControlAssignment,
   getTeacherControlAssignments,
   getTeacherControlTimetable,
   updateTeacherControlAssignment,
@@ -45,15 +48,41 @@ import Modal from '@/components/ui/Modal'
 import Select from '@/components/ui/Select'
 import TimetableGrid from '@/components/teacher/TimetableGrid'
 import { formatDate, getInitials } from '@/utils/helpers'
+import { PERMISSION_CATEGORIES, getDefaultPermissionsForRole } from '@/utils/permissions'
 
 /* ─── Tab config ─────────────────────────────────────────── */
 const TABS = [
-  { key: 'identity',     label: 'Identity',    icon: User },
+  { key: 'identity',     label: 'Identity',     icon: User },
   { key: 'professional', label: 'Professional', icon: GraduationCap },
-  { key: 'assignments',  label: 'Assignments', icon: School2 },
-  { key: 'timetable',   label: 'Timetable',    icon: CalendarDays },
-  { key: 'audit',       label: 'Audit Log',    icon: ScrollText },
+  { key: 'assignments',  label: 'Assignments',  icon: School2 },
+  { key: 'timetable',    label: 'Timetable',    icon: CalendarDays },
+  { key: 'permissions',  label: 'Permissions',  icon: ShieldCheck },
+  { key: 'audit',        label: 'Audit Log',    icon: ScrollText },
 ]
+
+const AUDIT_FIELD_LABELS = {
+  created: 'Account Created',
+  first_name: 'First Name',
+  last_name: 'Last Name',
+  email: 'Email',
+  phone: 'Phone',
+  employee_id: 'Employee ID',
+  department: 'Department',
+  designation: 'Designation',
+  joining_date: 'Joining Date',
+  date_of_birth: 'Date of Birth',
+  gender: 'Gender',
+  address: 'Address',
+  highest_qualification: 'Highest Qualification',
+  specialization: 'Specialization',
+  university_name: 'University / College',
+  graduation_year: 'Graduation Year',
+  years_of_experience: 'Experience (Years)',
+  is_active: 'Account Status',
+  is_deleted: 'Account Deleted',
+  permissions: 'Permissions',
+  force_password_change: 'Force Password Change',
+}
 
 /* ─── Tiny style helpers (no Tailwind specificity fights) ─── */
 const css = {
@@ -74,68 +103,78 @@ const css = {
 }
 
 /* ─── Field tile ─────────────────────────────────────────── */
-const Field = ({ icon: Icon, label, value, full = false }) => (
-  <div
-    className={`rounded-xl p-4 ${full ? 'sm:col-span-2 lg:col-span-3' : ''}`}
-    style={css.raised}
-  >
-    <p
-      className="text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 mb-2"
-      style={css.muted}
+const Field = ({ icon, label, value, full = false }) => {
+  const IconComp = icon
+  return (
+    <div
+      className={`rounded-xl p-4 ${full ? 'sm:col-span-2 lg:col-span-3' : ''}`}
+      style={css.raised}
     >
-      <Icon size={11} strokeWidth={2.2} />
-      {label}
-    </p>
-    <p className="text-sm font-medium leading-snug" style={value ? css.primary : css.muted}>
-      {value || 'Not provided'}
-    </p>
-  </div>
-)
+      <p
+        className="text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 mb-2"
+        style={css.muted}
+      >
+        <IconComp size={11} strokeWidth={2.2} />
+        {label}
+      </p>
+      <p className="text-sm font-medium leading-snug" style={value ? css.primary : css.muted}>
+        {value || 'Not provided'}
+      </p>
+    </div>
+  )
+}
 
 /* ─── Stat pill ──────────────────────────────────────────── */
-const StatPill = ({ icon: Icon, label, value, color = '#4338ca', bg = '#eef2ff' }) => (
-  <div
-    className="flex items-center gap-3 rounded-xl px-4 py-3"
-    style={{ background: bg, border: `1px solid ${bg === '#eef2ff' ? '#c7d2fe' : 'transparent'}` }}
-  >
-    <div className="flex h-9 w-9 items-center justify-center rounded-lg shrink-0" style={{ background: color + '18' }}>
-      <Icon size={16} style={{ color }} />
+const StatPill = ({ icon, label, value, color = '#4338ca', bg = '#eef2ff' }) => {
+  const IconComp = icon
+  return (
+    <div
+      className="flex items-center gap-3 rounded-xl px-4 py-3"
+      style={{ background: bg, border: `1px solid ${bg === '#eef2ff' ? '#c7d2fe' : 'transparent'}` }}
+    >
+      <div className="flex h-9 w-9 items-center justify-center rounded-lg shrink-0" style={{ background: color + '18' }}>
+        <IconComp size={16} style={{ color }} />
+      </div>
+      <div>
+        <p className="text-xs font-semibold" style={{ color: color + 'cc' }}>{label}</p>
+        <p className="text-sm font-bold" style={{ color }}>{value}</p>
+      </div>
     </div>
-    <div>
-      <p className="text-xs font-semibold" style={{ color: color + 'cc' }}>{label}</p>
-      <p className="text-sm font-bold" style={{ color }}>{value}</p>
-    </div>
-  </div>
-)
+  )
+}
 
 /* ─── Credential row ─────────────────────────────────────── */
-const CredentialRow = ({ icon: Icon, label, value, onCopy }) => (
-  <div className="flex items-center justify-between gap-3 rounded-xl p-3" style={css.raised}>
-    <div className="flex items-center gap-3 min-w-0">
-      <div className="flex h-10 w-10 items-center justify-center rounded-xl shrink-0" style={css.infoBg}>
-        <Icon size={16} />
+const CredentialRow = ({ icon, label, value, onCopy }) => {
+  const IconComp = icon
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl p-3" style={css.raised}>
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl shrink-0" style={css.infoBg}>
+          <IconComp size={16} />
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10px] font-semibold uppercase tracking-wide mb-0.5" style={css.muted}>{label}</p>
+          <p className="text-sm font-medium font-mono truncate" style={css.primary}>{value || '--'}</p>
+        </div>
       </div>
-      <div className="min-w-0">
-        <p className="text-[10px] font-semibold uppercase tracking-wide mb-0.5" style={css.muted}>{label}</p>
-        <p className="text-sm font-medium font-mono truncate" style={css.primary}>{value || '--'}</p>
-      </div>
+      <Button variant="secondary" size="sm" icon={Copy} onClick={() => onCopy(value)}>Copy</Button>
     </div>
-    <Button variant="secondary" size="sm" icon={Copy} onClick={() => onCopy(value)}>Copy</Button>
-  </div>
-)
+  )
+}
 
 /* ─── Audit tab ──────────────────────────────────────────── */
 const TeacherAuditTab = ({ userId }) => {
   const { toastError } = useToast()
   const [logs, setLogs]         = useState([])
-  const [isLoading, setLoading] = useState(false)
+  const [isLoading, setLoading] = useState(true)
 
   useEffect(() => {
-    setLoading(true)
+    let active = true
     userApi.getUserAudit(userId, { page: 1, limit: 30 })
-      .then(r => setLogs(r?.data?.logs || []))
-      .catch(e => { setLogs([]); toastError(e.message || 'Failed to load audit logs') })
-      .finally(() => setLoading(false))
+      .then(r => { if (active) setLogs(r?.data?.logs || []) })
+      .catch(e => { if (active) { setLogs([]); toastError(e.message || 'Failed to load audit logs') } })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
   }, [userId, toastError])
 
   if (isLoading) return (
@@ -158,7 +197,9 @@ const TeacherAuditTab = ({ userId }) => {
       {logs.map(log => (
         <div key={log.id} className="rounded-xl p-4" style={css.raised}>
           <div className="flex items-center justify-between gap-2 mb-1.5">
-            <p className="text-sm font-semibold" style={css.primary}>{log.field_name}</p>
+            <p className="text-sm font-semibold" style={css.primary}>
+              {AUDIT_FIELD_LABELS[log.field_name] || log.field_name}
+            </p>
             <p className="text-xs tabular-nums" style={css.muted}>{formatDate(log.created_at, 'short')}</p>
           </div>
           <p className="text-xs font-mono" style={css.secondary}>
@@ -175,7 +216,7 @@ const TeacherAuditTab = ({ userId }) => {
   )
 }
 
-const AssignmentRow = ({ item, type, isSaving, handleToggle }) => (
+const AssignmentRow = ({ item, type, isSaving, handleToggle, handleDelete }) => (
   <div className="flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between" style={css.raised}>
     <div className="min-w-0">
       <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -191,15 +232,26 @@ const AssignmentRow = ({ item, type, isSaving, handleToggle }) => (
         {!item.is_class_teacher && item.subject_code ? ` · ${item.subject_code}` : ''}
       </p>
     </div>
-    <Button
-      type="button"
-      variant={item.is_active ? 'secondary' : 'primary'}
-      size="sm"
-      onClick={() => handleToggle(item)}
-      disabled={isSaving}
-    >
-      {item.is_active ? 'Deactivate' : 'Activate'}
-    </Button>
+    <div className="flex items-center gap-2 shrink-0">
+      <Button
+        type="button"
+        variant={item.is_active ? 'secondary' : 'primary'}
+        size="sm"
+        onClick={() => handleToggle(item)}
+        disabled={isSaving}
+      >
+        {item.is_active ? 'Deactivate' : 'Activate'}
+      </Button>
+      <Button
+        type="button"
+        variant="danger"
+        size="sm"
+        icon={Trash2}
+        onClick={() => handleDelete(item)}
+        disabled={isSaving}
+        aria-label="Remove assignment"
+      />
+    </div>
   </div>
 )
 
@@ -212,7 +264,8 @@ const TeacherAssignmentsTab = ({ teacherId }) => {
   const [classes, setClasses] = useState([])
   const [sectionsByClass, setSectionsByClass] = useState({})
   const [subjectsByClass, setSubjectsByClass] = useState({})
-  const [isLoading, setLoading] = useState(false)
+  const loadedClassIdsRef = useRef(new Set())
+  const [isLoading, setLoading] = useState(true)
   const [isSaving, setSaving] = useState(false)
   const [form, setForm] = useState({
     class_id: '',
@@ -221,48 +274,51 @@ const TeacherAssignmentsTab = ({ teacherId }) => {
     is_class_teacher: false,
   })
 
-  const loadAssignments = async () => {
+  const loadAssignments = useCallback(async () => {
     const res = await getTeacherControlAssignments({ teacher_id: teacherRecordId })
     setAssignments(res?.data?.assignments || [])
-  }
+  }, [teacherRecordId])
 
   useEffect(() => {
-    setLoading(true)
+    let active = true
     Promise.all([
-      loadAssignments(),
-      getClasses().then(res => setClasses(getClassList(res))),
+      getTeacherControlAssignments({ teacher_id: teacherRecordId }).then(res => {
+        if (active) setAssignments(res?.data?.assignments || [])
+      }),
+      getClasses().then(res => { if (active) setClasses(getClassList(res)) }),
     ])
-      .catch(e => toastError(e.message || 'Failed to load teacher assignments'))
-      .finally(() => setLoading(false))
+      .catch(e => { if (active) toastError(e.message || 'Failed to load teacher assignments') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
   }, [teacherRecordId, toastError])
 
   useEffect(() => {
     const classId = form.class_id
-    if (!classId) return
+    if (!classId || loadedClassIdsRef.current.has(classId)) return
+    loadedClassIdsRef.current.add(classId)
 
     const loadClassMeta = async () => {
       try {
-        if (!sectionsByClass[classId]) {
-          const res = await getSections(classId)
-          setSectionsByClass(prev => ({
-            ...prev,
-            [classId]: Array.isArray(res?.data) ? res.data : (res?.data?.sections || []),
-          }))
-        }
-        if (!subjectsByClass[classId]) {
-          const res = await getSubjects(classId)
-          setSubjectsByClass(prev => ({ ...prev, [classId]: getSubjectList(res) }))
-        }
+        const [secRes, subRes] = await Promise.all([
+          getSections(classId),
+          getSubjects(classId),
+        ])
+        setSectionsByClass(prev => ({
+          ...prev,
+          [classId]: Array.isArray(secRes?.data) ? secRes.data : (secRes?.data?.sections || []),
+        }))
+        setSubjectsByClass(prev => ({ ...prev, [classId]: getSubjectList(subRes) }))
       } catch (e) {
+        loadedClassIdsRef.current.delete(classId)
         toastError(e.message || 'Failed to load class details')
       }
     }
 
     loadClassMeta()
-  }, [form.class_id, sectionsByClass, subjectsByClass, toastError])
+  }, [form.class_id, toastError])
 
   const teacherAssignments = useMemo(() => (
-    assignments
+    [...assignments]
       .sort((a, b) =>
         (a.class_name || '').localeCompare(b.class_name || '') ||
         (a.section_name || '').localeCompare(b.section_name || '') ||
@@ -315,6 +371,19 @@ const TeacherAssignmentsTab = ({ teacherId }) => {
       await loadAssignments()
     } catch (e) {
       toastError(e.message || 'Failed to update assignment')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async (assignment) => {
+    setSaving(true)
+    try {
+      await deleteTeacherControlAssignment(assignment.id)
+      toastSuccess('Assignment removed')
+      await loadAssignments()
+    } catch (e) {
+      toastError(e.message || 'Failed to remove assignment')
     } finally {
       setSaving(false)
     }
@@ -381,11 +450,11 @@ const TeacherAssignmentsTab = ({ teacherId }) => {
       </form>
 
       <div>
-        <SectionHeading>Class Teacher</SectionHeading>
+        <SectionHeading>Class Teacher ({classTeacherAssignments.length})</SectionHeading>
         {classTeacherAssignments.length ? (
           <div className="space-y-2">
             {classTeacherAssignments.map(item => (
-              <AssignmentRow key={item.id} item={item} type="class_teacher" isSaving={isSaving} handleToggle={handleToggle} />
+              <AssignmentRow key={item.id} item={item} type="class_teacher" isSaving={isSaving} handleToggle={handleToggle} handleDelete={handleDelete} />
             ))}
           </div>
         ) : (
@@ -396,11 +465,11 @@ const TeacherAssignmentsTab = ({ teacherId }) => {
       </div>
 
       <div>
-        <SectionHeading>Subjects</SectionHeading>
+        <SectionHeading>Subjects ({subjectAssignments.length})</SectionHeading>
         {subjectAssignments.length ? (
           <div className="space-y-2">
             {subjectAssignments.map(item => (
-              <AssignmentRow key={item.id} item={item} type="subject" isSaving={isSaving} handleToggle={handleToggle} />
+              <AssignmentRow key={item.id} item={item} type="subject" isSaving={isSaving} handleToggle={handleToggle} handleDelete={handleDelete} />
             ))}
           </div>
         ) : (
@@ -413,22 +482,132 @@ const TeacherAssignmentsTab = ({ teacherId }) => {
   )
 }
 
+/* ─── Permissions tab ────────────────────────────────────── */
+const TeacherPermissionsTab = ({ teacherId, currentPermissions = [], onSaved }) => {
+  const { toastSuccess, toastError } = useToast()
+  const [selected, setSelected] = useState(() => new Set(currentPermissions))
+  const [isSaving, setSaving] = useState(false)
+
+  const defaultTeacherPerms = useMemo(() => getDefaultPermissionsForRole('teacher'), [])
+
+  const togglePerm = (name) => {
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (next.has(name)) next.delete(name)
+      else next.add(name)
+      return next
+    })
+  }
+
+  const handleSave = async () => {
+    setSaving(true)
+    try {
+      await userApi.updateUserPermissions(teacherId, { permission_names: Array.from(selected) })
+      toastSuccess('Teacher permissions updated')
+      await onSaved?.()
+    } catch (e) {
+      toastError(e.message || 'Failed to update permissions')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const isDirty = selected.size !== currentPermissions.length ||
+    currentPermissions.some(p => !selected.has(p))
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl p-4" style={css.raised}>
+        <div>
+          <p className="text-sm font-semibold" style={css.primary}>
+            {selected.size} permission(s) selected
+          </p>
+          <p className="text-xs mt-0.5" style={css.muted}>
+            Control what modules and actions this teacher can access in the Teacher Portal.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setSelected(new Set(defaultTeacherPerms))}
+            disabled={isSaving}
+          >
+            Reset to Defaults
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            icon={ShieldCheck}
+            onClick={handleSave}
+            loading={isSaving}
+            disabled={!isDirty}
+          >
+            Save Permissions
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        {PERMISSION_CATEGORIES.map((group) => (
+          <div key={group.key} className="rounded-xl p-4 space-y-2.5" style={css.raised}>
+            <p className="text-xs font-bold uppercase tracking-wider" style={css.primary}>
+              {group.label}
+            </p>
+            <div className="space-y-1.5">
+              {group.permissions.map((perm) => {
+                const checked = selected.has(perm.name)
+                return (
+                  <label
+                    key={perm.name}
+                    className="flex items-start gap-2.5 rounded-lg px-2.5 py-2 cursor-pointer transition-colors"
+                    style={{
+                      backgroundColor: checked ? '#eef2ff' : 'var(--color-surface)',
+                      border: `1px solid ${checked ? '#c7d2fe' : 'var(--color-border)'}`,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => togglePerm(perm.name)}
+                      className="mt-0.5 rounded"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold" style={{ color: checked ? '#3730a3' : 'var(--color-text-primary)' }}>
+                        {perm.label}
+                      </p>
+                      <p className="text-[10px]" style={css.muted}>{perm.description}</p>
+                    </div>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 /* ─── Timetable tab ──────────────────────────────────────── */
 const TeacherTimetableTab = ({ teacherId }) => {
   const { toastError } = useToast()
   const [slots, setSlots]       = useState([])
-  const [isLoading, setLoading] = useState(false)
+  const [isLoading, setLoading] = useState(true)
   const teacherRecordId = String(teacherId || '').replace(/^teacher-/, '')
 
   useEffect(() => {
-    setLoading(true)
+    let active = true
     getTeacherControlTimetable({ teacher_id: teacherRecordId })
       .then(r => {
+        if (!active) return
         const rows = r?.data?.timetable || []
         setSlots(rows.filter(s => s.is_active !== false))
       })
-      .catch(e => { setSlots([]); toastError(e.message || 'Failed to load timetable') })
-      .finally(() => setLoading(false))
+      .catch(e => { if (active) { setSlots([]); toastError(e.message || 'Failed to load timetable') } })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
   }, [teacherRecordId, toastError])
 
   if (isLoading) return (
@@ -482,13 +661,25 @@ const EditModalBody = ({ form, setForm }) => {
       <div>
         <SectionHeading>Basic info</SectionHeading>
         <div className="grid gap-3 sm:grid-cols-2">
-          {field('name',       'Full name')}
-          {field('email',      'Email address', 'email')}
-          {field('phone',      'Phone number')}
-          {field('employee_id','Employee ID')}
-          {field('department', 'Department')}
-          {field('designation','Designation')}
-          {field('joining_date','Joining date', 'date')}
+          {field('name',         'Full name')}
+          {field('email',        'Email address', 'email')}
+          {field('phone',        'Phone number')}
+          {field('employee_id',  'Employee ID')}
+          {field('department',   'Department')}
+          {field('designation',  'Designation')}
+          {field('joining_date', 'Joining date', 'date')}
+          {field('date_of_birth','Date of birth', 'date')}
+          <Select
+            label="Gender"
+            value={form.gender}
+            onChange={e => setForm(p => ({ ...p, gender: e.target.value }))}
+            options={[
+              { value: 'male', label: 'Male' },
+              { value: 'female', label: 'Female' },
+              { value: 'other', label: 'Other' },
+            ]}
+            placeholder="Select gender"
+          />
           <div className="sm:col-span-2">{field('address', 'Address')}</div>
         </div>
       </div>
@@ -526,6 +717,7 @@ const TeacherDetailPage = () => {
 
   /* action states */
   const [isSavingEdit,       setSavingEdit]       = useState(false)
+  const [isTogglingStatus,   setTogglingStatus]   = useState(false)
   const [isDeleting,         setDeleting]         = useState(false)
   const [isResettingPassword,setResettingPassword]= useState(false)
   const [exportingPDF,       setExportingPDF]     = useState(false)
@@ -537,14 +729,15 @@ const TeacherDetailPage = () => {
 
   const [editForm, setEditForm] = useState({
     name: '', email: '', phone: '', employee_id: '', department: '', designation: '',
-    joining_date: '', address: '', highest_qualification: '', specialization: '',
-    university_name: '', graduation_year: '', years_of_experience: '', internal_notes: '',
+    joining_date: '', date_of_birth: '', gender: '', address: '',
+    highest_qualification: '', specialization: '', university_name: '',
+    graduation_year: '', years_of_experience: '', internal_notes: '',
   })
 
   usePageTitle(teacher ? teacher.name : 'Teacher Detail')
 
   /* ── data loading ── */
-  const loadTeacher = async () => {
+  const loadTeacher = useCallback(async () => {
     try {
       const res = await userApi.getUser(id)
       if (res?.data?.role !== 'teacher') {
@@ -557,12 +750,28 @@ const TeacherDetailPage = () => {
       toastError(e.message || 'Failed to load teacher details')
       navigate(ROUTES.TEACHERS)
     }
-  }
+  }, [id, navigate, toastError])
 
   useEffect(() => {
-    setLoading(true)
-    loadTeacher().finally(() => setLoading(false))
-  }, [id])
+    let active = true
+    userApi.getUser(id)
+      .then(res => {
+        if (!active) return
+        if (res?.data?.role !== 'teacher') {
+          toastError('Selected user is not a teacher')
+          navigate(ROUTES.TEACHERS)
+          return
+        }
+        setTeacher(res.data)
+      })
+      .catch(e => {
+        if (!active) return
+        toastError(e.message || 'Failed to load teacher details')
+        navigate(ROUTES.TEACHERS)
+      })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [id, navigate, toastError])
 
   /* ── sync edit form ── */
   const syncEditForm = () => {
@@ -575,6 +784,8 @@ const TeacherDetailPage = () => {
       department:            teacher.department            || '',
       designation:           teacher.designation           || '',
       joining_date:          teacher.joining_date ? String(teacher.joining_date).slice(0, 10) : '',
+      date_of_birth:         teacher.date_of_birth ? String(teacher.date_of_birth).slice(0, 10) : '',
+      gender:                teacher.gender                || '',
       address:               teacher.address               || '',
       highest_qualification: teacher.highest_qualification || '',
       specialization:        teacher.specialization        || '',
@@ -621,7 +832,7 @@ const TeacherDetailPage = () => {
       a.download = `Teacher_${teacher.name.replace(/\s+/g, '_')}_Report.pdf`
       a.click()
       URL.revokeObjectURL(url)
-    } catch (err) {
+    } catch {
       toastError('Failed to download PDF.')
     } finally {
       setExportingPDF(false)
@@ -629,8 +840,15 @@ const TeacherDetailPage = () => {
   }
 
   const handleSaveEdit = async () => {
-    const phoneRegex = /^[6-9]\d{9}$/
-    if (editForm.phone && !phoneRegex.test(editForm.phone)) {
+    if (!editForm.name.trim()) {
+      return toastError('Full name is required')
+    }
+    if (!editForm.email.trim()) {
+      return toastError('Email address is required')
+    }
+    const cleanPhone = editForm.phone.replace(/[\s\-()]/g, '')
+    const phoneRegex = /^(\+91)?[6-9]\d{9}$/
+    if (cleanPhone && !phoneRegex.test(cleanPhone)) {
       return toastError('Enter a valid 10-digit mobile number')
     }
 
@@ -638,6 +856,9 @@ const TeacherDetailPage = () => {
     try {
       await userApi.updateUser(id, {
         ...editForm,
+        name: editForm.name.trim(),
+        email: editForm.email.trim().toLowerCase(),
+        phone: cleanPhone || '',
         graduation_year:     editForm.graduation_year     ? Number(editForm.graduation_year)     : null,
         years_of_experience: editForm.years_of_experience ? Number(editForm.years_of_experience) : null,
         reason: 'Updated from teacher detail page',
@@ -649,6 +870,20 @@ const TeacherDetailPage = () => {
       toastError(e.message || 'Failed to update teacher')
     } finally {
       setSavingEdit(false)
+    }
+  }
+
+  const handleToggleStatus = async () => {
+    if (isTogglingStatus) return
+    setTogglingStatus(true)
+    try {
+      await userApi.toggleUserStatus(id)
+      toastSuccess(`Teacher ${teacher.is_active ? 'deactivated' : 'activated'}`)
+      await loadTeacher()
+    } catch (e) {
+      toastError(e.message || 'Failed to change teacher status')
+    } finally {
+      setTogglingStatus(false)
     }
   }
 
@@ -749,34 +984,37 @@ const TeacherDetailPage = () => {
           </p>
 
           {/* quick stats row */}
-          {(teacher.years_of_experience || teacher.joining_date) && (
-            <div className="flex flex-wrap gap-2 mt-3">
-              {teacher.years_of_experience && (
-                <StatPill
-                  icon={BookOpen}
-                  label="Experience"
-                  value={`${teacher.years_of_experience} yrs`}
-                  color="#4338ca" bg="#eef2ff"
-                />
-              )}
-              {teacher.joining_date && (
-                <StatPill
-                  icon={Clock}
-                  label="Joined"
-                  value={String(teacher.joining_date).slice(0, 10)}
-                  color="#0369a1" bg="#e0f2fe"
-                />
-              )}
-              {teacher.is_active && (
-                <StatPill
-                  icon={CheckCircle2}
-                  label="Status"
-                  value="Active"
-                  color="#15803d" bg="#dcfce7"
-                />
-              )}
-            </div>
-          )}
+          <div className="flex flex-wrap gap-2 mt-3">
+            {teacher.years_of_experience != null && teacher.years_of_experience !== '' && (
+              <StatPill
+                icon={BookOpen}
+                label="Experience"
+                value={`${Number(teacher.years_of_experience)} yrs`}
+                color="#4338ca" bg="#eef2ff"
+              />
+            )}
+            {teacher.joining_date && (
+              <StatPill
+                icon={Clock}
+                label="Joined"
+                value={formatDate(teacher.joining_date)}
+                color="#0369a1" bg="#e0f2fe"
+              />
+            )}
+            <StatPill
+              icon={ShieldCheck}
+              label="Permissions"
+              value={`${teacher.permission_names?.length || 0} granted`}
+              color="#6d28d9" bg="#f5f3ff"
+            />
+            <StatPill
+              icon={teacher.is_active ? CheckCircle2 : XCircle}
+              label="Account"
+              value={teacher.is_active ? 'Active' : 'Inactive'}
+              color={teacher.is_active ? '#15803d' : '#b45309'}
+              bg={teacher.is_active ? '#dcfce7' : '#fef3c7'}
+            />
+          </div>
         </div>
 
         {/* action buttons */}
@@ -793,6 +1031,13 @@ const TeacherDetailPage = () => {
             onClick={() => { syncEditForm(); setEditOpen(true) }}
           >
             Edit
+          </Button>
+          <Button
+            variant="secondary" size="sm" icon={Power}
+            onClick={handleToggleStatus}
+            loading={isTogglingStatus}
+          >
+            {teacher.is_active ? 'Deactivate' : 'Activate'}
           </Button>
           <Button
             variant="secondary" size="sm" icon={KeyRound}
@@ -839,13 +1084,16 @@ const TeacherDetailPage = () => {
           {/* identity */}
           {activeTab === 'identity' && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <Field icon={Mail}     label="Email"        value={teacher.email} />
-              <Field icon={Phone}    label="Phone"        value={teacher.phone} />
-              <Field icon={Briefcase}label="Employee ID"  value={teacher.employee_id} />
-              <Field icon={Briefcase}label="Department"   value={teacher.department} />
-              <Field icon={Briefcase}label="Designation"  value={teacher.designation} />
-              <Field icon={Calendar} label="Joining Date" value={teacher.joining_date ? String(teacher.joining_date).slice(0, 10) : ''} />
-              <Field icon={MapPin}   label="Address"      value={teacher.address} full />
+              <Field icon={Mail}      label="Email"         value={teacher.email} />
+              <Field icon={Phone}     label="Phone"         value={teacher.phone} />
+              <Field icon={Briefcase} label="Employee ID"   value={teacher.employee_id} />
+              <Field icon={Briefcase} label="Department"    value={teacher.department} />
+              <Field icon={Briefcase} label="Designation"   value={teacher.designation} />
+              <Field icon={Calendar}  label="Joining Date"  value={teacher.joining_date ? formatDate(teacher.joining_date) : ''} />
+              <Field icon={Calendar}  label="Date of Birth" value={teacher.date_of_birth ? formatDate(teacher.date_of_birth) : ''} />
+              <Field icon={User}      label="Gender"        value={teacher.gender ? teacher.gender.charAt(0).toUpperCase() + teacher.gender.slice(1) : ''} />
+              <Field icon={Clock}     label="Last Login"    value={teacher.last_login_at ? formatDate(teacher.last_login_at, 'short') : 'Never logged in'} />
+              <Field icon={MapPin}    label="Address"       value={teacher.address} full />
             </div>
           )}
 
@@ -855,13 +1103,21 @@ const TeacherDetailPage = () => {
               <Field icon={GraduationCap} label="Highest Qualification" value={teacher.highest_qualification} />
               <Field icon={GraduationCap} label="Specialization"        value={teacher.specialization} />
               <Field icon={GraduationCap} label="University / College"  value={teacher.university_name} />
-              <Field icon={GraduationCap} label="Graduation Year"       value={teacher.graduation_year} />
-              <Field icon={GraduationCap} label="Experience (Years)"    value={teacher.years_of_experience} />
+              <Field icon={GraduationCap} label="Graduation Year"       value={teacher.graduation_year ? String(teacher.graduation_year) : ''} />
+              <Field icon={GraduationCap} label="Experience (Years)"    value={teacher.years_of_experience != null && teacher.years_of_experience !== '' ? `${Number(teacher.years_of_experience)} yrs` : ''} />
             </div>
           )}
 
           {activeTab === 'assignments' && <TeacherAssignmentsTab teacherId={id} />}
           {activeTab === 'timetable'   && <TeacherTimetableTab   teacherId={id} />}
+          {activeTab === 'permissions' && (
+            <TeacherPermissionsTab
+              key={(teacher.permission_names || []).join(',')}
+              teacherId={id}
+              currentPermissions={teacher.permission_names || []}
+              onSaved={loadTeacher}
+            />
+          )}
           {activeTab === 'audit'       && <TeacherAuditTab       userId={id}    />}
         </div>
       </div>

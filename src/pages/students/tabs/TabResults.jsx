@@ -10,6 +10,7 @@ const TabResults = ({ studentId }) => {
   const [loading, setLoading] = useState(true)
   const [expandedExam, setExpandedExam] = useState(null)
   const [examDetails, setExamDetails] = useState({})
+  const [examErrors, setExamErrors] = useState({})
 
   useEffect(() => {
     const fetchExams = async () => {
@@ -26,21 +27,27 @@ const TabResults = ({ studentId }) => {
     fetchExams()
   }, [studentId])
 
+  const loadExamDetails = async (examId) => {
+    setExamErrors(prev => ({ ...prev, [examId]: null }))
+    try {
+      const res = await api.get(`/students/${studentId}/results/${examId}`)
+      setExamDetails(prev => ({ ...prev, [examId]: res.data }))
+    } catch (err) {
+      console.error('Failed to fetch exam details', err)
+      setExamErrors(prev => ({ ...prev, [examId]: err.message || 'Failed to load exam details.' }))
+    }
+  }
+
   const toggleExam = async (examId) => {
     if (expandedExam === examId) {
       setExpandedExam(null)
       return
     }
 
-    if (!examDetails[examId]) {
-      try {
-        const res = await api.get(`/students/${studentId}/results/${examId}`)
-        setExamDetails(prev => ({ ...prev, [examId]: res.data }))
-      } catch (err) {
-        console.error('Failed to fetch exam details', err)
-      }
-    }
     setExpandedExam(examId)
+    if (!examDetails[examId]) {
+      await loadExamDetails(examId)
+    }
   }
 
   if (loading) return (
@@ -84,7 +91,19 @@ const TabResults = ({ studentId }) => {
 
             {isOpen && (
               <div className="border-t border-gray-100 dark:border-gray-700 p-4 sm:p-6 bg-gray-50/30 dark:bg-gray-900/40 space-y-6 animate-in slide-in-from-top-2 duration-300">
-                {!details ? (
+                {examErrors[exam.id] ? (
+                  <div className="flex flex-col items-center justify-center gap-2 py-6 text-center">
+                    <AlertCircle size={20} className="text-red-500" />
+                    <p className="text-xs font-medium text-red-600 dark:text-red-400">{examErrors[exam.id]}</p>
+                    <button
+                      type="button"
+                      onClick={() => loadExamDetails(exam.id)}
+                      className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : !details ? (
                   <div className="flex items-center justify-center py-8">
                     <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
                   </div>
@@ -126,14 +145,14 @@ const TabResults = ({ studentId }) => {
                         </div>
                         <div>
                           <p className="text-[9px] font-black uppercase opacity-60 mb-0.5">Total Marks</p>
-                          <p className="text-sm font-black">Total : {details.subjects.reduce((sum, s) => sum + (s.combined_total_marks || s.total_marks || 0), 0)}</p>
+                          <p className="text-sm font-black">Total : {details.subjects.reduce((sum, s) => sum + Number(s.combined_total_marks ?? s.total_marks ?? 0), 0)}</p>
                         </div>
                       </div>
                       
                       <div className="flex flex-wrap items-center gap-6">
                         <div className="text-right">
                           <p className="text-[9px] font-black uppercase opacity-60 mb-0.5">Marks Obtained</p>
-                          <p className="text-sm font-black">Marks Obtained : {details.subjects.reduce((sum, s) => sum + (s.total_obtained || 0), 0)}</p>
+                          <p className="text-sm font-black">Marks Obtained : {details.subjects.reduce((sum, s) => sum + Number(s.total_obtained ?? 0), 0)}</p>
                         </div>
                         <div className="h-8 w-px bg-white/20 hidden sm:block" />
                         <div className="text-right">

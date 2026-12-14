@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
-  Briefcase, GraduationCap, KeyRound, Mail, MapPin, Phone, ScrollText, UserRound,
+  Briefcase, Calendar, GraduationCap, KeyRound, Mail, MapPin, Phone, ScrollText, UserRound,
 } from 'lucide-react'
 import usePageTitle from '@/hooks/usePageTitle'
 import useToast from '@/hooks/useToast'
@@ -8,10 +8,25 @@ import useTeacherProfile from '@/hooks/useTeacherProfile'
 import Badge from '@/components/ui/Badge'
 import Button from '@/components/ui/Button'
 import Input from '@/components/ui/Input'
+import Select from '@/components/ui/Select'
 import Textarea from '@/components/ui/Textarea'
 import ProgressBar from '@/components/ui/ProgressBar'
 import EmptyState from '@/components/ui/EmptyState'
 import { formatDate } from '@/utils/helpers'
+
+const CORRECTION_FIELDS = [
+  { value: 'designation',           label: 'Designation' },
+  { value: 'department',            label: 'Department' },
+  { value: 'employee_id',           label: 'Employee ID' },
+  { value: 'joining_date',          label: 'Joining Date' },
+  { value: 'date_of_birth',         label: 'Date of Birth' },
+  { value: 'gender',                label: 'Gender' },
+  { value: 'highest_qualification', label: 'Highest Qualification' },
+  { value: 'specialization',        label: 'Specialization' },
+  { value: 'university_name',       label: 'University / Institution' },
+  { value: 'graduation_year',       label: 'Graduation Year' },
+  { value: 'years_of_experience',   label: 'Years of Experience' },
+]
 
 const TeacherProfile = () => {
   usePageTitle('My Profile')
@@ -29,9 +44,26 @@ const TeacherProfile = () => {
     submitCorrectionRequest,
   } = useTeacherProfile()
 
-  const [contactForm, setContactForm] = useState({ phone: '', email: '', address: '', reason: '' })
+  const [contactOverrides, setContactOverrides] = useState(null)
   const [passwordForm, setPasswordForm] = useState({ current_password: '', new_password: '', confirm_password: '' })
   const [correctionForm, setCorrectionForm] = useState({ field_name: '', current_value: '', requested_value: '', reason: '' })
+
+  const contactForm = {
+    phone: contactOverrides?.phone ?? (profile?.phone || ''),
+    email: contactOverrides?.email ?? (profile?.email || ''),
+    address: contactOverrides?.address ?? (profile?.address || ''),
+    reason: contactOverrides?.reason ?? '',
+  }
+
+  const updateContactField = (key, value) => {
+    setContactOverrides((prev) => ({
+      phone: prev?.phone ?? (profile?.phone || ''),
+      email: prev?.email ?? (profile?.email || ''),
+      address: prev?.address ?? (profile?.address || ''),
+      reason: prev?.reason ?? '',
+      [key]: value,
+    }))
+  }
 
   const subjectsTaught = useMemo(() => {
     const map = new Map()
@@ -48,7 +80,7 @@ const TeacherProfile = () => {
     try {
       await submitContactUpdate(contactForm)
       toastSuccess('Contact correction request submitted.')
-      setContactForm((prev) => ({ ...prev, reason: '' }))
+      setContactOverrides(null)
     } catch (error) {
       toastError(error?.message || 'Unable to submit contact update.')
     }
@@ -118,15 +150,20 @@ const TeacherProfile = () => {
               </h2>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Badge variant="green">{profile?.role || 'teacher'}</Badge>
-                <Badge variant="blue">Joined {formatDate(profile?.joining_date, 'long')}</Badge>
+                {profile?.employee_id && <Badge variant="grey">{profile.employee_id}</Badge>}
+                <Badge variant="blue">
+                  Joined {profile?.joining_date ? formatDate(profile.joining_date, 'long') : '—'}
+                </Badge>
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <MiniInfo icon={Phone} label="Phone" value={profile?.phone || '--'} />
             <MiniInfo icon={Mail} label="Email" value={profile?.email || '--'} />
             <MiniInfo icon={Briefcase} label="Designation" value={profile?.designation || '--'} />
+            <MiniInfo icon={Calendar} label="Date of Birth" value={profile?.date_of_birth ? formatDate(profile.date_of_birth, 'long') : '--'} />
+            <MiniInfo icon={UserRound} label="Gender" value={profile?.gender ? `${profile.gender.charAt(0).toUpperCase()}${profile.gender.slice(1)}` : '--'} />
             <MiniInfo icon={MapPin} label="Address" value={profile?.address || '--'} />
           </div>
         </div>
@@ -140,11 +177,11 @@ const TeacherProfile = () => {
             ) : (
               <form className="space-y-4" onSubmit={handleContactSubmit}>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <Input label="Phone" value={contactForm.phone} onChange={(e) => setContactForm((p) => ({ ...p, phone: e.target.value }))} placeholder={profile?.phone || 'Phone number'} />
-                  <Input label="Email" value={contactForm.email} onChange={(e) => setContactForm((p) => ({ ...p, email: e.target.value }))} placeholder={profile?.email || 'Email address'} />
+                  <Input label="Phone" value={contactForm.phone} onChange={(e) => updateContactField('phone', e.target.value)} placeholder="Phone number" />
+                  <Input label="Email" value={contactForm.email} onChange={(e) => updateContactField('email', e.target.value)} placeholder="Email address" />
                 </div>
-                <Textarea label="Address" value={contactForm.address} onChange={(e) => setContactForm((p) => ({ ...p, address: e.target.value }))} rows={3} placeholder={profile?.address || 'Address'} />
-                <Textarea label="Reason for correction" value={contactForm.reason} onChange={(e) => setContactForm((p) => ({ ...p, reason: e.target.value }))} rows={2} placeholder="Explain why this contact detail should be updated." required />
+                <Textarea label="Address" value={contactForm.address} onChange={(e) => updateContactField('address', e.target.value)} rows={3} placeholder="Address" />
+                <Textarea label="Reason for correction" value={contactForm.reason} onChange={(e) => updateContactField('reason', e.target.value)} rows={2} placeholder="Explain why this contact detail should be updated." required />
                 <div className="flex justify-end">
                   <Button type="submit" variant="primary" loading={saving}>Submit Contact Update</Button>
                 </div>
@@ -169,7 +206,21 @@ const TeacherProfile = () => {
           <Panel title="Request Correction" icon={ScrollText}>
             <form className="space-y-4" onSubmit={handleCorrectionSubmit}>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <Input label="Field Name" value={correctionForm.field_name} onChange={(e) => setCorrectionForm((p) => ({ ...p, field_name: e.target.value }))} placeholder="designation / department / joining_date" required />
+                <Select
+                  label="Field Name"
+                  value={correctionForm.field_name}
+                  onChange={(e) => {
+                    const fieldKey = e.target.value
+                    const rawVal = profile?.[fieldKey]
+                    const autoCurrent = rawVal != null && rawVal !== ''
+                      ? (fieldKey.includes('date') ? String(rawVal).slice(0, 10) : String(rawVal))
+                      : ''
+                    setCorrectionForm((p) => ({ ...p, field_name: fieldKey, current_value: autoCurrent }))
+                  }}
+                  options={CORRECTION_FIELDS}
+                  placeholder="Select profile field"
+                  required
+                />
                 <Input label="Current Value" value={correctionForm.current_value} onChange={(e) => setCorrectionForm((p) => ({ ...p, current_value: e.target.value }))} placeholder="Current value shown in profile" />
               </div>
               <Input label="Requested Value" value={correctionForm.requested_value} onChange={(e) => setCorrectionForm((p) => ({ ...p, requested_value: e.target.value }))} placeholder="Correct value" required />
@@ -275,25 +326,31 @@ const TeacherProfile = () => {
   )
 }
 
-const Panel = ({ title, icon: Icon, children }) => (
-  <section className="rounded-2xl border p-5 sm:p-6" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)' }}>
-    <div className="mb-4 flex items-center gap-2">
-      <Icon size={16} style={{ color: 'var(--color-text-secondary)' }} />
-      <h2 className="text-lg font-semibold" style={{ color: 'var(--color-text-primary)' }}>{title}</h2>
-    </div>
-    {children}
-  </section>
-)
+const Panel = ({ title, icon, children }) => {
+  const IconComp = icon
+  return (
+    <section className="rounded-2xl border p-5 sm:p-6" style={{ borderColor: 'var(--color-border)', backgroundColor: 'var(--color-surface)' }}>
+      <div className="mb-4 flex items-center gap-2">
+        <IconComp size={16} style={{ color: 'var(--color-text-secondary)' }} />
+        <h2 className="text-lg font-semibold" style={{ color: 'var(--color-text-primary)' }}>{title}</h2>
+      </div>
+      {children}
+    </section>
+  )
+}
 
-const MiniInfo = ({ icon: Icon, label, value }) => (
-  <div className="rounded-2xl px-4 py-3" style={{ backgroundColor: 'var(--color-surface-raised)' }}>
-    <div className="flex items-center gap-2">
-      <Icon size={14} style={{ color: '#00bc7d' }} />
-      <p className="text-xs font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--color-text-muted)' }}>{label}</p>
+const MiniInfo = ({ icon, label, value }) => {
+  const IconComp = icon
+  return (
+    <div className="rounded-2xl px-4 py-3" style={{ backgroundColor: 'var(--color-surface-raised)' }}>
+      <div className="flex items-center gap-2">
+        <IconComp size={14} style={{ color: '#00bc7d' }} />
+        <p className="text-xs font-semibold uppercase tracking-[0.12em]" style={{ color: 'var(--color-text-muted)' }}>{label}</p>
+      </div>
+      <p className="mt-2 text-sm font-semibold break-words" style={{ color: 'var(--color-text-primary)' }}>{value}</p>
     </div>
-    <p className="mt-2 text-sm font-semibold break-words" style={{ color: 'var(--color-text-primary)' }}>{value}</p>
-  </div>
-)
+  )
+}
 
 const PasswordStrength = ({ password }) => {
   const score = [

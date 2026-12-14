@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
 import {
   ArrowLeft, ArrowRight, BadgeCheck, BookOpen, Briefcase,
-  Check, Copy, GraduationCap, KeyRound, Mail, Plus,
-  Search, ShieldCheck, UserRound, Users, List, FileDown,
+  Check, ChevronLeft, ChevronRight, Copy, Eye, FileDown, GraduationCap,
+  KeyRound, List, Mail, Phone, Plus, Power, Search, ShieldCheck,
+  UserCheck, UserRound, Users, UserX, X,
 } from 'lucide-react'
 import * as userApi from '@/api/userManagementApi'
 import { ROUTES } from '@/constants/app'
@@ -73,47 +73,139 @@ const ReviewRow = ({ label, value }) => (
   </div>
 )
 
-const CredRow = ({ icon: Icon, label, value, onCopy }) => (
-  <div className="flex items-center justify-between gap-3 rounded-[18px] p-4" style={{ backgroundColor: 'var(--color-surface-raised)', border: '1px solid var(--color-border)' }}>
-    <div className="flex items-center gap-3 min-w-0">
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: '#0c4a6e', color: '#bae6fd' }}>
-        <Icon size={15} />
+const CredRow = ({ icon, label, value, onCopy }) => {
+  const IconComp = icon
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-[18px] p-4" style={{ backgroundColor: 'var(--color-surface-raised)', border: '1px solid var(--color-border)' }}>
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: '#0c4a6e', color: '#bae6fd' }}>
+          <IconComp size={15} />
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--color-text-secondary)' }}>{label}</p>
+          <p className="truncate text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>{value || '—'}</p>
+        </div>
       </div>
-      <div className="min-w-0">
-        <p className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--color-text-secondary)' }}>{label}</p>
-        <p className="truncate text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>{value || '—'}</p>
-      </div>
+      <button
+        type="button"
+        onClick={() => onCopy(value)}
+        className="flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all"
+        style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', color: 'var(--color-text-secondary)' }}
+        onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#0ea5e9'; e.currentTarget.style.color = '#0ea5e9' }}
+        onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; e.currentTarget.style.color = 'var(--color-text-secondary)' }}
+      >
+        <Copy size={11} /> Copy
+      </button>
     </div>
-    <button
-      type="button"
-      onClick={() => onCopy(value)}
-      className="flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all"
-      style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', color: 'var(--color-text-secondary)' }}
-      onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#0ea5e9'; e.currentTarget.style.color = '#0ea5e9' }}
-      onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; e.currentTarget.style.color = 'var(--color-text-secondary)' }}
-    >
-      <Copy size={11} /> Copy
-    </button>
-  </div>
-)
+  )
+}
 
 /* ════════════════════════════════════════════════════════════
    Teacher List Panel
 ════════════════════════════════════════════════════════════ */
-const TeacherListPanel = ({ navigate, toastError }) => {
-  const [teachers, setTeachers]   = useState([])
-  const [loading, setLoading]     = useState(false)
-  const [search, setSearch]       = useState('')
+const SORT_OPTIONS = [
+  { value: 'created_at:desc',  label: 'Newest First' },
+  { value: 'name:asc',         label: 'Name (A–Z)' },
+  { value: 'name:desc',        label: 'Name (Z–A)' },
+  { value: 'employee_id:asc',  label: 'Employee ID' },
+  { value: 'department:asc',   label: 'Department' },
+  { value: 'joining_date:asc', label: 'Joining Date (Oldest)' },
+  { value: 'joining_date:desc',label: 'Joining Date (Newest)' },
+]
+
+const TeacherListPanel = ({ navigate, toastError, toastSuccess }) => {
+  const [teachers, setTeachers]         = useState([])
+  const [loading, setLoading]           = useState(false)
+  const [isExporting, setIsExporting]   = useState(false)
+  const [togglingUid, setTogglingUid]   = useState(null)
+  const [search, setSearch]             = useState('')
+  const [statusFilter, setStatusFilter] = useState('') // '' | 'active' | 'inactive'
+  const [deptFilter, setDeptFilter]     = useState('')
+  const [sortOption, setSortOption]     = useState('employee_id:asc')
+  const [page, setPage]                 = useState(1)
+  const [pagination, setPagination]     = useState({ total: 0, totalPages: 1, perPage: 20 })
+  const [statusCounts, setStatusCounts] = useState({ active: 0, inactive: 0 })
+  const [departments, setDepartments]   = useState([])
+  const [reloadTick, setReloadTick]     = useState(0)
 
   const { currentSession, fetchCurrentSession } = useSessionStore()
-  
+
   useEffect(() => {
     if (!currentSession?.id) fetchCurrentSession?.().catch(() => {})
   }, [currentSession, fetchCurrentSession])
 
-  const handleExportList = async () => {
+  const getTeacherRouteId = (teacher) => teacher?.uid || `teacher-${teacher?.source_id || teacher?.id}`
+  const [sortBy, sortOrder] = sortOption.split(':')
+
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      setLoading(true)
+      try {
+        const res = await userApi.getUsers({
+          role: 'teacher',
+          search: search.trim() || undefined,
+          status: statusFilter || undefined,
+          department: deptFilter || undefined,
+          sortBy,
+          sortOrder,
+          page,
+          perPage: 20,
+        })
+        if (cancelled) return
+        const d = res?.data || {}
+        setTeachers(d.users || [])
+        setPagination(d.pagination || { total: 0, totalPages: 1, perPage: 20 })
+        setStatusCounts(d.statusCounts || { active: 0, inactive: 0 })
+        if (Array.isArray(d.departments)) setDepartments(d.departments)
+      } catch (err) {
+        if (cancelled) return
+        toastError(err.message || 'Failed to load teachers')
+        setTeachers([])
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    const timer = setTimeout(load, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [search, statusFilter, deptFilter, sortBy, sortOrder, page, reloadTick, toastError])
+
+  const handleToggleStatus = async (e, teacher) => {
+    e.stopPropagation()
+    const uid = getTeacherRouteId(teacher)
+    if (togglingUid) return
+    setTogglingUid(uid)
     try {
-      const settingsRes = await getSettings()
+      await userApi.toggleUserStatus(uid)
+      toastSuccess(`${teacher.name} ${teacher.is_active ? 'deactivated' : 'activated'}.`)
+      setReloadTick(t => t + 1)
+    } catch (err) {
+      toastError(err.message || 'Failed to update status')
+    } finally {
+      setTogglingUid(null)
+    }
+  }
+
+  const handleExportList = async () => {
+    setIsExporting(true)
+    try {
+      const [settingsRes, exportRes] = await Promise.all([
+        getSettings(),
+        userApi.getUsers({
+          role: 'teacher',
+          search: search.trim() || undefined,
+          status: statusFilter || undefined,
+          department: deptFilter || undefined,
+          sortBy,
+          sortOrder,
+          page: 1,
+          perPage: 100,
+        }),
+      ])
+      const exportTeachers = exportRes?.data?.users || teachers
       const schoolData = {
         name: settingsRes.data?.school_name,
         email: settingsRes.data?.school_email,
@@ -121,12 +213,18 @@ const TeacherListPanel = ({ navigate, toastError }) => {
         address: settingsRes.data?.school_address,
         logo_url: settingsRes.data?.logo_url,
       }
+      const filterDesc = [
+        statusFilter ? `Status: ${statusFilter}` : null,
+        deptFilter ? `Dept: ${deptFilter}` : null,
+        search.trim() ? `Search: "${search.trim()}"` : null,
+      ].filter(Boolean).join(' · ')
 
       const blob = await pdf(
         <TeacherListPDF
-          teachers={teachers}
+          teachers={exportTeachers}
           school={schoolData}
           session={currentSession}
+          filterSummary={filterDesc}
         />
       ).toBlob()
 
@@ -136,75 +234,168 @@ const TeacherListPanel = ({ navigate, toastError }) => {
       a.download = `Teacher_Directory_${new Date().toISOString().slice(0, 10)}.pdf`
       a.click()
       URL.revokeObjectURL(url)
-    } catch (err) {
+      toastSuccess(`Exported ${exportTeachers.length} teacher(s) to PDF`)
+    } catch {
       toastError('Failed to export PDF.')
+    } finally {
+      setIsExporting(false)
     }
   }
 
-  const getTeacherRouteId = (teacher) => teacher?.uid || `teacher-${teacher?.source_id || teacher?.id}`
-
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true)
-      try {
-        const res = await userApi.getUsers({ role: 'teacher', search: search.trim(), page: 1, perPage: 50 })
-        setTeachers(res?.data?.users || [])
-      } catch (err) {
-        toastError(err.message || 'Failed to load teachers')
-        setTeachers([])
-      } finally { setLoading(false) }
-    }
-    const t = setTimeout(load, 300)
-    return () => clearTimeout(t)
-  }, [search, toastError])
+  const totalAll = (statusCounts.active || 0) + (statusCounts.inactive || 0)
+  const hasFilters = Boolean(search.trim() || statusFilter || deptFilter)
 
   return (
     <div className="space-y-4">
-      {/* search and export */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div
-          className="flex flex-1 items-center gap-3 rounded-[18px] px-4 py-3"
-          style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
-        >
-          <Search size={15} style={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, email or employee ID…"
-            className="flex-1 bg-transparent text-sm outline-none"
-            style={{ color: 'var(--color-text-primary)' }}
-          />
-          {search && (
+      {/* KPI summary strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { label: 'Total Teachers', value: totalAll, icon: Users, color: '#0369a1', bg: '#e0f2fe' },
+          { label: 'Active', value: statusCounts.active || 0, icon: UserCheck, color: '#15803d', bg: '#dcfce7' },
+          { label: 'Departments', value: departments.length, icon: BookOpen, color: '#6d28d9', bg: '#ede9fe' },
+          { label: 'Inactive', value: statusCounts.inactive || 0, icon: UserX, color: '#b45309', bg: '#fef3c7' },
+        ].map((stat) => {
+          const StatIcon = stat.icon
+          return (
+            <div
+              key={stat.label}
+              className="flex items-center gap-3 rounded-[18px] px-4 py-3"
+              style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ backgroundColor: stat.bg, color: stat.color }}>
+                <StatIcon size={16} />
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--color-text-secondary)' }}>
+                  {stat.label}
+                </p>
+                <p className="text-lg font-bold leading-tight" style={{ color: 'var(--color-text-primary)' }}>
+                  {stat.value}
+                </p>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Search, filter & export toolbar */}
+      <div
+        className="rounded-[20px] p-3.5 space-y-3"
+        style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)' }}
+      >
+        <div className="flex flex-col md:flex-row gap-2.5">
+          <div
+            className="flex flex-1 items-center gap-2.5 rounded-xl px-3.5 py-2.5"
+            style={{ backgroundColor: 'var(--color-surface-raised)', border: '1px solid var(--color-border)' }}
+          >
+            <Search size={15} style={{ color: 'var(--color-text-secondary)', flexShrink: 0 }} />
+            <input
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1) }}
+              placeholder="Search by name, email, phone, employee ID, department or qualification…"
+              className="flex-1 bg-transparent text-sm outline-none"
+              style={{ color: 'var(--color-text-primary)' }}
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => { setSearch(''); setPage(1) }}
+                className="text-xs hover:opacity-80 cursor-pointer"
+                style={{ color: 'var(--color-text-secondary)' }}
+                aria-label="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={deptFilter}
+              onChange={(e) => { setDeptFilter(e.target.value); setPage(1) }}
+              className="rounded-xl px-3 py-2.5 text-xs font-semibold outline-none"
+              style={{ backgroundColor: 'var(--color-surface-raised)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}
+              aria-label="Filter by department"
+            >
+              <option value="">All Departments</option>
+              {departments.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+
+            <select
+              value={sortOption}
+              onChange={(e) => { setSortOption(e.target.value); setPage(1) }}
+              className="rounded-xl px-3 py-2.5 text-xs font-semibold outline-none"
+              style={{ backgroundColor: 'var(--color-surface-raised)', border: '1px solid var(--color-border)', color: 'var(--color-text-primary)' }}
+              aria-label="Sort teachers"
+            >
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+
             <button
               type="button"
-              onClick={() => setSearch('')}
-              className="text-xs"
-              style={{ color: 'var(--color-text-secondary)' }}
+              onClick={handleExportList}
+              disabled={isExporting || loading}
+              className="inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all border shrink-0 cursor-pointer disabled:opacity-50"
+              style={{ backgroundColor: 'var(--color-surface)', color: 'var(--color-text-primary)', borderColor: 'var(--color-border)' }}
             >
-              Clear
+              <FileDown size={14} /> {isExporting ? 'Exporting…' : 'Export PDF'}
+            </button>
+          </div>
+        </div>
+
+        {/* Status pills + active filter reset */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2" style={{ borderTop: '1px solid var(--color-border)' }}>
+          <div className="flex items-center gap-1.5">
+            {[
+              { value: '', label: `All (${totalAll})` },
+              { value: 'active', label: `Active (${statusCounts.active || 0})` },
+              { value: 'inactive', label: `Inactive (${statusCounts.inactive || 0})` },
+            ].map((pill) => {
+              const active = statusFilter === pill.value
+              return (
+                <button
+                  key={pill.value || 'all'}
+                  type="button"
+                  onClick={() => { setStatusFilter(pill.value); setPage(1) }}
+                  className="rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: active ? '#0369a1' : 'var(--color-surface-raised)',
+                    color: active ? '#ffffff' : 'var(--color-text-secondary)',
+                    border: `1px solid ${active ? '#0369a1' : 'var(--color-border)'}`,
+                  }}
+                >
+                  {pill.label}
+                </button>
+              )
+            })}
+          </div>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={() => { setSearch(''); setStatusFilter(''); setDeptFilter(''); setPage(1) }}
+              className="text-xs font-semibold cursor-pointer hover:underline"
+              style={{ color: '#0369a1' }}
+            >
+              Reset Filters
             </button>
           )}
         </div>
-        <button
-          type="button"
-          onClick={handleExportList}
-          className="inline-flex items-center gap-2 rounded-[18px] px-4 py-3 text-sm font-semibold transition-all border shrink-0"
-          style={{ backgroundColor: 'var(--color-surface)', color: 'var(--color-text-secondary)', borderColor: 'var(--color-border)' }}
-        >
-          <FileDown size={14} /> Export PDF
-        </button>
       </div>
 
-      {/* table */}
+      {/* Table */}
       <div className="overflow-hidden rounded-[22px]" style={{ border: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface)' }}>
         {loading ? (
           <div className="divide-y" style={{ borderColor: 'var(--color-border)' }}>
-            {[1,2,3,4,5].map((i) => (
+            {[1, 2, 3, 4, 5].map((i) => (
               <div key={i} className="flex items-center gap-4 px-5 py-4">
-                <div className="h-8 w-8 animate-pulse rounded-xl" style={{ backgroundColor: 'var(--color-surface-raised)' }} />
+                <div className="h-9 w-9 animate-pulse rounded-xl" style={{ backgroundColor: 'var(--color-surface-raised)' }} />
                 <div className="flex-1 space-y-2">
-                  <div className="h-3 w-40 animate-pulse rounded-lg" style={{ backgroundColor: 'var(--color-surface-raised)' }} />
-                  <div className="h-2.5 w-28 animate-pulse rounded-lg" style={{ backgroundColor: 'var(--color-surface-raised)' }} />
+                  <div className="h-3.5 w-44 animate-pulse rounded-lg" style={{ backgroundColor: 'var(--color-surface-raised)' }} />
+                  <div className="h-2.5 w-32 animate-pulse rounded-lg" style={{ backgroundColor: 'var(--color-surface-raised)' }} />
                 </div>
               </div>
             ))}
@@ -215,60 +406,188 @@ const TeacherListPanel = ({ navigate, toastError }) => {
               <Users size={20} style={{ color: 'var(--color-text-secondary)' }} />
             </div>
             <p className="text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-              {search ? 'No teachers match your search' : 'No teachers yet'}
+              {hasFilters ? 'No teachers match your current filters' : 'No teachers yet'}
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface-raised)' }}>
-                  {['Teacher', 'Employee ID', 'Department', 'Designation', 'Joined', 'Status'].map((h) => (
-                    <th key={h} className="px-5 py-3 text-left text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--color-text-secondary)' }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {teachers.map((t, idx) => (
-                  <tr
-                    key={t.uid || t.source_id || t.id}
-                    onClick={() => navigate(ROUTES.TEACHER_DETAIL.replace(':id', String(getTeacherRouteId(t))))}
-                    className="group cursor-pointer transition-colors"
-                    style={{ borderBottom: idx < teachers.length - 1 ? '1px solid var(--color-border)' : 'none' }}
-                    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--color-surface-raised)' }}
-                    onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent' }}
-                  >
-                    <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-3">
-                        {/* avatar */}
-                        <div
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-bold"
-                          style={{ backgroundColor: `hsl(${((t.name || '').charCodeAt(0) * 37) % 360} 60% 88%)`, color: `hsl(${((t.name || '').charCodeAt(0) * 37) % 360} 60% 28%)` }}
-                        >
-                          {(t.name || '?')[0].toUpperCase()}
-                        </div>
-                        <div>
-                          <p className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>{t.name}</p>
-                          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>{t.email}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-3.5 text-sm" style={{ color: 'var(--color-text-secondary)' }}>{t.employee_id || '—'}</td>
-                    <td className="px-5 py-3.5 text-sm" style={{ color: 'var(--color-text-secondary)' }}>{t.department || '—'}</td>
-                    <td className="px-5 py-3.5 text-sm" style={{ color: 'var(--color-text-secondary)' }}>{t.designation || '—'}</td>
-                    <td className="px-5 py-3.5 text-sm" style={{ color: 'var(--color-text-secondary)' }}>{t.joining_date ? formatDate(t.joining_date) : '—'}</td>
-                    <td className="px-5 py-3.5">
-                      <span className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-semibold"
-                        style={{ backgroundColor: t.is_active ? '#dcfce7' : 'var(--color-surface-raised)', color: t.is_active ? '#166534' : 'var(--color-text-secondary)' }}>
-                        <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: t.is_active ? '#16a34a' : '#9ca3af' }} />
-                        {t.is_active ? 'Active' : 'Inactive'}
-                      </span>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface-raised)' }}>
+                    {['Teacher', 'Employee ID', 'Dept & Role', 'Qualification', 'Joined', 'Classes', 'Status', 'Actions'].map((h, idx) => (
+                      <th
+                        key={h}
+                        className={`px-4 py-3 text-[10px] font-bold uppercase tracking-widest ${idx === 7 ? 'text-right' : 'text-left'}`}
+                        style={{ color: 'var(--color-text-secondary)' }}
+                      >
+                        {h}
+                      </th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {teachers.map((t, idx) => {
+                    const uid = getTeacherRouteId(t)
+                    const expLabel = t.years_of_experience != null && t.years_of_experience !== ''
+                      ? `${Number(t.years_of_experience)} yrs exp`
+                      : null
+                    return (
+                      <tr
+                        key={uid}
+                        onClick={() => navigate(ROUTES.TEACHER_DETAIL.replace(':id', String(uid)))}
+                        className="group cursor-pointer transition-colors"
+                        style={{ borderBottom: idx < teachers.length - 1 ? '1px solid var(--color-border)' : 'none' }}
+                        onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'var(--color-surface-raised)' }}
+                        onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent' }}
+                      >
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <div
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold"
+                              style={{
+                                backgroundColor: `hsl(${((t.name || '').charCodeAt(0) * 37) % 360} 60% 88%)`,
+                                color: `hsl(${((t.name || '').charCodeAt(0) * 37) % 360} 60% 28%)`,
+                              }}
+                            >
+                              {(t.name || '?')[0].toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold truncate" style={{ color: 'var(--color-text-primary)' }}>{t.name}</p>
+                              <p className="text-xs truncate" style={{ color: 'var(--color-text-secondary)' }}>{t.email}</p>
+                              {t.phone && (
+                                <p className="mt-0.5 flex items-center gap-1 text-[11px]" style={{ color: 'var(--color-text-muted)' }}>
+                                  <Phone size={10} /> {t.phone}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          {t.employee_id ? (
+                            <span
+                              className="inline-block rounded-lg px-2 py-0.5 font-mono text-xs font-semibold"
+                              style={{ backgroundColor: 'var(--color-surface-raised)', color: 'var(--color-text-primary)', border: '1px solid var(--color-border)' }}
+                            >
+                              {t.employee_id}
+                            </span>
+                          ) : (
+                            <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <p className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>{t.department || '—'}</p>
+                          <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>{t.designation || '—'}</p>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <p className="text-xs font-medium max-w-[170px] truncate" title={t.highest_qualification || ''} style={{ color: 'var(--color-text-primary)' }}>
+                            {t.highest_qualification || '—'}
+                          </p>
+                          {expLabel && (
+                            <p className="text-[11px]" style={{ color: 'var(--color-text-secondary)' }}>{expLabel}</p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs whitespace-nowrap" style={{ color: 'var(--color-text-secondary)' }}>
+                          {t.joining_date ? formatDate(t.joining_date) : '—'}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span
+                            className="inline-flex items-center rounded-lg px-2 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: (t.assignment_count || 0) > 0 ? '#eff6ff' : 'var(--color-surface-raised)',
+                              color: (t.assignment_count || 0) > 0 ? '#1d4ed8' : 'var(--color-text-secondary)',
+                            }}
+                          >
+                            {t.assignment_count || 0} assigned
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <span
+                            className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-semibold"
+                            style={{ backgroundColor: t.is_active ? '#dcfce7' : 'var(--color-surface-raised)', color: t.is_active ? '#166534' : 'var(--color-text-secondary)' }}
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: t.is_active ? '#16a34a' : '#9ca3af' }} />
+                            {t.is_active ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => handleToggleStatus(e, t)}
+                              disabled={togglingUid === uid}
+                              title={t.is_active ? 'Deactivate teacher' : 'Activate teacher'}
+                              aria-label={t.is_active ? 'Deactivate teacher' : 'Activate teacher'}
+                              className="rounded-lg p-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                              style={{
+                                border: '1px solid var(--color-border)',
+                                color: t.is_active ? '#b45309' : '#15803d',
+                                backgroundColor: 'var(--color-surface)',
+                              }}
+                            >
+                              <Power size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                navigate(ROUTES.TEACHER_DETAIL.replace(':id', String(uid)))
+                              }}
+                              title="View profile"
+                              aria-label="View profile"
+                              className="rounded-lg p-1.5 transition-colors cursor-pointer"
+                              style={{
+                                border: '1px solid var(--color-border)',
+                                color: 'var(--color-text-primary)',
+                                backgroundColor: 'var(--color-surface)',
+                              }}
+                            >
+                              <Eye size={13} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination footer */}
+            <div
+              className="flex items-center justify-between px-4 py-3 text-xs"
+              style={{ borderTop: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface-raised)', color: 'var(--color-text-secondary)' }}
+            >
+              <span>
+                Showing {(page - 1) * (pagination.perPage || 20) + 1}–{Math.min(page * (pagination.perPage || 20), pagination.total || teachers.length)} of {pagination.total || teachers.length}
+              </span>
+              {pagination.totalPages > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage(p => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold disabled:opacity-40 cursor-pointer"
+                    style={{ border: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface)' }}
+                  >
+                    <ChevronLeft size={13} /> Prev
+                  </button>
+                  <span className="px-2 font-semibold" style={{ color: 'var(--color-text-primary)' }}>
+                    {page} / {pagination.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={page >= pagination.totalPages}
+                    onClick={() => setPage(p => Math.min(pagination.totalPages, p + 1))}
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold disabled:opacity-40 cursor-pointer"
+                    style={{ border: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface)' }}
+                  >
+                    Next <ChevronRight size={13} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -339,7 +658,6 @@ const CreateTeacherPage = () => {
   })
 
   const emailVal = watch('email')
-  const nameVal  = watch('name')
 
   const handleCopy = async (value) => {
     if (!value) return
@@ -385,7 +703,7 @@ const CreateTeacherPage = () => {
 
   return (
     <>
-      <div className="mx-auto max-w-5xl space-y-5 pb-20">
+      <div className="mx-auto max-w-6xl space-y-5 pb-20">
 
         {/* ── page header ── */}
         <div className="flex items-start justify-between gap-4">
@@ -617,7 +935,7 @@ const CreateTeacherPage = () => {
           </div>
         ) : (
           /* ── LIST ── */
-          <TeacherListPanel navigate={navigate} toastError={toastError} />
+          <TeacherListPanel navigate={navigate} toastError={toastError} toastSuccess={toastSuccess} />
         )}
       </div>
 

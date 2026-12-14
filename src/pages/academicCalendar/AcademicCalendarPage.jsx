@@ -1,21 +1,23 @@
 // src/pages/academicCalendar/AcademicCalendarPage.jsx
 import { useEffect, useState, useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import {
-  ChevronLeft, ChevronRight, Plus, MoreVertical, Edit2, Trash2,
+  ChevronLeft, ChevronRight, Plus, Edit2, Trash2,
   Globe, Lock, Calendar as CalendarIcon, Clock, Users,
-  GraduationCap, Download, List, Sparkles, History, ScrollText, Search, X
+  GraduationCap, Download, List, Sparkles, History, ScrollText, Search, X,
+  AlertTriangle, Loader2, ExternalLink
 } from 'lucide-react'
 import {
   format, addMonths, subMonths, startOfMonth, endOfMonth,
   startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth,
-  isSameDay, isToday, parseISO
+  isSameDay, isToday, parseISO, isValid
 } from 'date-fns'
 import useAcademicCalendarStore from '@/store/academicCalendarStore'
 import useSessionStore from '@/store/sessionStore'
 import useAuditStore from '@/store/auditStore'
 import { PERMISSION } from '@/utils/permissions'
 import usePermissions from '@/hooks/usePermissions'
-import { cn } from '@/utils/helpers'
+import { cn, formatTime } from '@/utils/helpers'
 import { downloadBlob } from '@/utils/downloadBlob'
 import Button from '@/components/ui/Button'
 import Card from '@/components/ui/Card'
@@ -42,7 +44,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const AcademicCalendarPage = () => {
   const { can } = usePermissions()
   const {
-    events, fetchEvents, deleteEvent, publishEvent,
+    events, isLoading, error, fetchEvents, deleteEvent, publishEvent,
     filterType, setFilterType, downloadPdf
   } = useAcademicCalendarStore()
   const { sessions, currentSession, fetchSessions, fetchCurrentSession } = useSessionStore()
@@ -69,6 +71,10 @@ const AcademicCalendarPage = () => {
   }, [viewMode, fetchAuditLogs])
 
   const activeSessionId = selectedSessionId || currentSession?.id || sessions[0]?.id || ''
+  const activeSession = useMemo(
+    () => sessions.find(s => String(s.id) === String(activeSessionId)) || currentSession || null,
+    [sessions, activeSessionId, currentSession]
+  )
 
   useEffect(() => {
     fetchSessions()
@@ -76,8 +82,23 @@ const AcademicCalendarPage = () => {
   }, [fetchSessions, fetchCurrentSession])
 
   useEffect(() => {
-    if (activeSessionId) fetchEvents(activeSessionId)
+    if (!activeSessionId) return
+    fetchEvents(activeSessionId)
   }, [activeSessionId, fetchEvents])
+
+  const handleSessionChange = (nextSessionId) => {
+    setSelectedSessionId(nextSessionId)
+    const targetSession = sessions.find(s => String(s.id) === String(nextSessionId))
+    if (targetSession?.start_date && targetSession?.end_date) {
+      const sStart = parseISO(String(targetSession.start_date).slice(0, 10))
+      const sEnd = parseISO(String(targetSession.end_date).slice(0, 10))
+      const today = new Date()
+      if (isValid(sStart) && isValid(sEnd) && (today < sStart || today > sEnd)) {
+        setViewDate(sStart)
+        setSelectedDate(sStart)
+      }
+    }
+  }
 
   const monthStart = startOfMonth(viewDate)
   const monthEnd = endOfMonth(monthStart)
@@ -102,8 +123,11 @@ const AcademicCalendarPage = () => {
   const eventsByDate = useMemo(() => {
     const map = {}
     filteredEvents.forEach(event => {
-      const start = parseISO(event.start_date)
-      const end = parseISO(event.end_date || event.start_date)
+      if (!event?.start_date) return
+      const start = parseISO(String(event.start_date).slice(0, 10))
+      const rawEnd = parseISO(String(event.end_date || event.start_date).slice(0, 10))
+      if (!isValid(start)) return
+      const end = isValid(rawEnd) && rawEnd >= start ? rawEnd : start
       eachDayOfInterval({ start, end }).forEach(day => {
         const key = format(day, 'yyyy-MM-dd')
         if (!map[key]) map[key] = []
@@ -116,6 +140,21 @@ const AcademicCalendarPage = () => {
   const selectedDateEvents = useMemo(
     () => eventsByDate[format(selectedDate, 'yyyy-MM-dd')] || [],
     [selectedDate, eventsByDate]
+  )
+
+  const monthEvents = useMemo(() => {
+    const mStart = format(startOfMonth(viewDate), 'yyyy-MM-dd')
+    const mEnd = format(endOfMonth(viewDate), 'yyyy-MM-dd')
+    return filteredEvents.filter(e => {
+      const s = String(e.start_date || '').slice(0, 10)
+      const en = String(e.end_date || e.start_date || '').slice(0, 10)
+      return s && s <= mEnd && en >= mStart
+    })
+  }, [filteredEvents, viewDate])
+
+  const sortedFilteredEvents = useMemo(
+    () => [...filteredEvents].sort((a, b) => String(a.start_date || '').localeCompare(String(b.start_date || ''))),
+    [filteredEvents]
   )
 
   const handlePrevMonth = () => setViewDate(subMonths(viewDate, 1))
@@ -145,7 +184,8 @@ const AcademicCalendarPage = () => {
     if (!activeSessionId) return
     setIsDownloading(true)
     try {
-      const blob = await downloadPdf(activeSessionId, filterType, filterAudience, null, null, viewMode)
+      const pdfView = viewMode === 'list' ? 'list' : 'calendar'
+      const blob = await downloadPdf(activeSessionId, filterType, filterAudience, null, null, pdfView)
       const sessionName = sessions.find(s => String(s.id) === String(activeSessionId))?.name || 'Calendar'
       downloadBlob(blob, `Academic_Calendar_${sessionName.replace(/\s+/g, '_')}.pdf`)
       toast.success('PDF generated successfully')
@@ -183,12 +223,12 @@ const AcademicCalendarPage = () => {
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={activeSessionId}
-            onChange={(e) => setSelectedSessionId(e.target.value)}
+            onChange={(e) => handleSessionChange(e.target.value)}
             className="h-9 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-xs font-semibold text-[var(--color-text-primary)] shadow-sm outline-none focus:border-[var(--color-brand)] focus:ring-2 focus:ring-[var(--color-brand)]/20"
           >
             {sessions.map(s => (
               <option key={s.id} value={s.id}>
-                {s.name} {s.is_current ? '(Current)' : ''}
+                {s.name} {(s.is_current || s.status === 'active') ? '(Active)' : ''}
               </option>
             ))}
           </select>
@@ -330,15 +370,40 @@ const AcademicCalendarPage = () => {
         </Card>
       )}
 
+      {/* Error Banner */}
+      {error && viewMode !== 'audit' && (
+        <div
+          className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm"
+          style={{ backgroundColor: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={16} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+          {activeSessionId && (
+            <Button size="xs" variant="secondary" onClick={() => fetchEvents(activeSessionId)}>
+              Retry
+            </Button>
+          )}
+        </div>
+      )}
+
       {viewMode === 'calendar' && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           {/* Calendar Grid */}
           <div className="lg:col-span-2">
             <Card className="overflow-hidden">
               <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--color-border)] bg-gradient-to-r from-[var(--color-surface)] to-[var(--color-surface-raised)]/40">
-                <h2 className="text-lg font-bold tracking-tight text-[var(--color-text-primary)]">
-                  {format(viewDate, 'MMMM yyyy')}
-                </h2>
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-lg font-bold tracking-tight text-[var(--color-text-primary)]">
+                    {format(viewDate, 'MMMM yyyy')}
+                  </h2>
+                  {isLoading && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand)]">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading…
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center gap-1">
                   <IconButton onClick={handlePrevMonth} size="sm" variant="ghost" aria-label="Previous month">
                     <ChevronLeft className="h-4 w-4" />
@@ -404,13 +469,12 @@ const AcademicCalendarPage = () => {
                       <div className="space-y-0.5">
                         {dayEvents.slice(0, 3).map(event => {
                           const type = EVENT_TYPES.find(t => t.id === event.event_type)
+                          const pillColor = event.color || type?.color || '#64748b'
                           return (
                             <div
                               key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`}
-                              className={cn(
-                                "flex items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm",
-                                type?.bg || 'bg-slate-500'
-                              )}
+                              className="flex items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-sm"
+                              style={{ backgroundColor: pillColor }}
                               title={event.title}
                             >
                               <span className="truncate">{event.title}</span>
@@ -454,12 +518,13 @@ const AcademicCalendarPage = () => {
                   <div className="space-y-3">
                     {selectedDateEvents.map(event => {
                       const type = EVENT_TYPES.find(t => t.id === event.event_type)
+                      const accentColor = event.color || type?.color || '#64748b'
                       return (
                         <div
                           key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`}
                           className="group relative overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3.5 pl-4 shadow-sm transition-all hover:shadow-md hover:border-[var(--color-brand)]/40"
                         >
-                          <span className={cn("absolute left-0 top-0 bottom-0 w-1", type?.bg || 'bg-slate-400')} />
+                          <span className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: accentColor }} />
 
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0 flex-1">
@@ -468,20 +533,25 @@ const AcademicCalendarPage = () => {
                               </h4>
                               <div className="mt-1.5 flex flex-wrap items-center gap-2">
                                 <span className={cn("inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold", type?.soft)}>
-                                  <span className={cn("h-1.5 w-1.5 rounded-full", type?.bg)} />
+                                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: accentColor }} />
                                   {type?.label || event.event_type}
                                 </span>
+                                {event.is_readonly && (
+                                  <span className="inline-flex items-center rounded-md bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                    Session Holiday
+                                  </span>
+                                )}
                                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--color-text-secondary)]">
                                   <Clock className="h-3 w-3" />
                                   {event.is_all_day
                                     ? 'All Day'
-                                    : `${event.start_time}${event.end_time ? ` – ${event.end_time}` : ''}`}
+                                    : `${formatTime(event.start_time)}${event.end_time ? ` – ${formatTime(event.end_time)}` : ''}`}
                                 </span>
                               </div>
                             </div>
 
                             {canEdit && !event.is_readonly && (
-                              <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                              <div className="flex shrink-0 items-center gap-0.5 opacity-100 sm:opacity-0 transition-opacity sm:group-hover:opacity-100">
                                 <IconButton
                                   onClick={() => handleEditEvent(event)}
                                   size="sm" variant="ghost"
@@ -561,10 +631,58 @@ const AcademicCalendarPage = () => {
               </div>
             </Card>
 
+            <Card className="p-4 overflow-hidden">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
+                  Events in {format(viewDate, 'MMMM yyyy')}
+                </h3>
+                <Badge className="bg-[var(--color-surface-raised)] text-[var(--color-text-primary)]">
+                  {monthEvents.length}
+                </Badge>
+              </div>
+              {monthEvents.length > 0 ? (
+                <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                  {monthEvents.map(ev => {
+                    const type = EVENT_TYPES.find(t => t.id === ev.event_type)
+                    const dotColor = ev.color || type?.color || '#64748b'
+                    const sd = parseISO(String(ev.start_date).slice(0, 10))
+                    return (
+                      <button
+                        key={`month-${ev.is_readonly ? 'holiday' : 'event'}-${ev.id}`}
+                        type="button"
+                        onClick={() => isValid(sd) && setSelectedDate(sd)}
+                        className="w-full text-left flex items-center justify-between gap-2 rounded-lg border border-[var(--color-border)] px-2.5 py-2 hover:bg-[var(--color-surface-raised)] transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: dotColor }} />
+                          <span className="text-xs font-semibold text-[var(--color-text-primary)] truncate">{ev.title}</span>
+                        </div>
+                        <span className="text-[11px] font-medium text-[var(--color-text-muted)] shrink-0">
+                          {isValid(sd) ? format(sd, 'd MMM') : ''}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-[var(--color-text-muted)]">No events in this month.</p>
+              )}
+            </Card>
+
             <Card className="p-4 bg-gradient-to-br from-[var(--color-brand)]/5 via-transparent to-transparent border-[var(--color-brand)]/20">
-              <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-text-primary)]">
-                <Sparkles className="h-3.5 w-3.5 text-[var(--color-brand)]" />
-                Session Info
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--color-text-primary)]">
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--color-brand)]" />
+                  Session Info
+                </div>
+                {activeSessionId && (
+                  <Link
+                    to={`/sessions/${activeSessionId}`}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--color-brand)] hover:underline"
+                  >
+                    Manage Holidays <ExternalLink className="h-3 w-3" />
+                  </Link>
+                )}
               </div>
               <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-text-secondary)]">
                 Events are specific to the selected academic session. Holiday overlays
@@ -605,15 +723,16 @@ const AcademicCalendarPage = () => {
                     </td>
                   </tr>
                 ) : (
-                  [...filteredEvents]
-                    .sort((a, b) => new Date(a.start_date) - new Date(b.start_date))
+                  sortedFilteredEvents
                     .map((event) => {
                       const type = EVENT_TYPES.find(t => t.id === event.event_type)
-                      const sd = parseISO(event.start_date)
+                      const sd = parseISO(String(event.start_date || '').slice(0, 10))
+                      const ed = parseISO(String(event.end_date || event.start_date || '').slice(0, 10))
+                      if (!isValid(sd)) return null
                       const monthName = format(sd, 'MMMM')
-                      const dateText = event.start_date === event.end_date
+                      const dateText = !isValid(ed) || String(event.start_date).slice(0, 10) === String(event.end_date || '').slice(0, 10)
                         ? format(sd, 'dd MMM yyyy')
-                        : `${format(sd, 'dd MMM')} – ${format(parseISO(event.end_date), 'dd MMM yyyy')}`
+                        : `${format(sd, 'dd MMM')} – ${format(ed, 'dd MMM yyyy')}`
 
                       return (
                         <tr key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`} className="group transition-colors hover:bg-[var(--color-surface-raised)]/30">
@@ -807,6 +926,8 @@ const AcademicCalendarPage = () => {
         onClose={() => setIsModalOpen(false)}
         event={editingEvent}
         sessionId={activeSessionId}
+        defaultDate={selectedDate}
+        session={activeSession}
       />
 
       <ConfirmDialog

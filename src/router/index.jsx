@@ -92,6 +92,8 @@ const ClassDetailPage = lazy(() => import('@/pages/classes/ClassDetailPage'))
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'))
 const StreamManagementPage = lazy(() => import('@/pages/admin/StreamManagementPage'))
 const AdminTeacherControlPage = lazy(() => import('@/pages/admin/AdminTeacherControlPage'))
+const AdminTimetablePage = lazy(() => import('@/pages/admin/AdminTimetablePage'))
+const AdminWorkflowPage = lazy(() => import('@/pages/admin/AdminWorkflowPage'))
 const AdminNoticePage = lazy(() => import('@/pages/admin/AdminNoticePage'))
 const AdminPromotionPage = lazy(() => import('@/pages/admin/AdminPromotionPage'))
 const CertificatesPage = lazy(() => import('@/pages/admin/CertificatesPage'))
@@ -687,6 +689,30 @@ const router = createBrowserRouter([
         element: (
           <ProtectedRoute roles={[ROLES.ADMIN]}>
             <Lazy component={StreamManagementPage} />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: ROUTES.ADMIN_TEACHER_ASSIGNMENTS,
+        element: (
+          <ProtectedRoute roles={[ROLES.ADMIN]}>
+            <Lazy component={AdminTeacherControlPage} />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: ROUTES.ADMIN_TIMETABLE,
+        element: (
+          <ProtectedRoute roles={[ROLES.ADMIN]}>
+            <Lazy component={AdminTimetablePage} />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: ROUTES.ADMIN_WORKFLOWS,
+        element: (
+          <ProtectedRoute roles={[ROLES.ADMIN]}>
+            <Lazy component={AdminWorkflowPage} />
           </ProtectedRoute>
         ),
       },

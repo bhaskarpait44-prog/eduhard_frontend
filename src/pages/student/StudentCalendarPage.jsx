@@ -2,17 +2,17 @@
 import { useEffect, useState, useMemo } from 'react'
 import { 
   ChevronLeft, ChevronRight, Calendar as CalendarIcon, 
-  Clock, Info, LayoutGrid, List
+  Clock, Info, LayoutGrid, List, AlertTriangle, Loader2
 } from 'lucide-react'
 import { 
   format, addMonths, subMonths, startOfMonth, endOfMonth, 
   startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, 
-  isSameDay, isToday, parseISO
+  isSameDay, isToday, parseISO, isValid
 } from 'date-fns'
 import useAcademicCalendarStore from '@/store/academicCalendarStore'
 import useStudentStore from '@/store/useStudentStore'
 import useSessionStore from '@/store/sessionStore'
-import { cn } from '@/utils/helpers'
+import { cn, formatTime } from '@/utils/helpers'
 import Card from '@/components/ui/Card'
 import Badge from '@/components/ui/Badge'
 import IconButton from '@/components/ui/IconButton'
@@ -29,7 +29,7 @@ const EVENT_TYPES = {
 }
 
 const StudentCalendarPage = () => {
-  const { events, isLoading, fetchStudentEvents } = useAcademicCalendarStore()
+  const { events, isLoading, error, fetchStudentEvents } = useAcademicCalendarStore()
   const { dashboard, fetchDashboard } = useStudentStore()
   const { currentSession, fetchCurrentSession } = useSessionStore()
   
@@ -62,8 +62,11 @@ const StudentCalendarPage = () => {
   const eventsByDate = useMemo(() => {
     const map = {}
     events.forEach(event => {
-      const start = parseISO(event.start_date)
-      const end = parseISO(event.end_date || event.start_date)
+      if (!event?.start_date) return
+      const start = parseISO(String(event.start_date).slice(0, 10))
+      const rawEnd = parseISO(String(event.end_date || event.start_date).slice(0, 10))
+      if (!isValid(start)) return
+      const end = isValid(rawEnd) && rawEnd >= start ? rawEnd : start
       const days = eachDayOfInterval({ start, end })
 
       days.forEach(day => {
@@ -80,7 +83,7 @@ const StudentCalendarPage = () => {
   }, [selectedDate, eventsByDate])
 
   const sortedEvents = useMemo(() => {
-    return [...events].sort((a, b) => new Date(a.start_date) - new Date(b.start_date))
+    return [...events].sort((a, b) => String(a.start_date || '').localeCompare(String(b.start_date || '')))
   }, [events])
 
   return (
@@ -115,13 +118,26 @@ const StudentCalendarPage = () => {
         </div>
       </div>
 
+      {error && (
+        <div
+          className="flex items-center gap-2 rounded-xl border px-4 py-3 text-sm"
+          style={{ backgroundColor: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
+        >
+          <AlertTriangle size={16} className="shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
       {viewMode === 'grid' ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {/* Left Section - Calendar Grid */}
           <div className="lg:col-span-2">
             <Card className="overflow-hidden p-0 border-[var(--color-border)] shadow-xl shadow-violet-500/5">
               <div className="flex items-center justify-between border-b border-[var(--color-border)] p-4 bg-[var(--color-surface-raised)]/40">
-                <h2 className="text-lg font-bold text-[var(--color-text-primary)]">{format(viewDate, 'MMMM yyyy')}</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-bold text-[var(--color-text-primary)]">{format(viewDate, 'MMMM yyyy')}</h2>
+                  {isLoading && <Loader2 size={15} className="animate-spin text-[var(--color-brand)]" />}
+                </div>
                 <div className="flex items-center gap-2">
                   <IconButton onClick={() => setViewDate(subMonths(viewDate, 1))} variant="ghost" className="hover:bg-[var(--color-border)]">
                     <ChevronLeft size={20} />
@@ -181,7 +197,7 @@ const StudentCalendarPage = () => {
                       <div className="flex flex-wrap gap-1">
                         {dayEvents.map(event => (
                           <div
-                            key={event.id}
+                            key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`}
                             className="h-1.5 w-1.5 rounded-full shadow-sm"
                             style={{ backgroundColor: event.color || EVENT_TYPES[event.event_type]?.color || '#64748b' }}
                             title={event.title}
@@ -208,7 +224,7 @@ const StudentCalendarPage = () => {
                     const type = EVENT_TYPES[event.event_type]
                     return (
                       <div 
-                        key={event.id}
+                        key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`}
                         className="group flex flex-col gap-3 rounded-2xl border border-[var(--color-border)] p-4 transition-all hover:bg-[var(--color-surface-raised)]/30"
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -238,7 +254,7 @@ const StudentCalendarPage = () => {
                         <div className="flex items-center gap-3 pt-1 text-[11px] font-medium text-[var(--color-text-muted)]">
                           <span className="flex items-center gap-1">
                             <Clock size={12} />
-                            {event.is_all_day ? 'All Day' : `${event.start_time} - ${event.end_time}`}
+                            {event.is_all_day ? 'All Day' : `${formatTime(event.start_time)}${event.end_time ? ` - ${formatTime(event.end_time)}` : ''}`}
                           </span>
                         </div>
                       </div>
@@ -279,7 +295,9 @@ const StudentCalendarPage = () => {
                 {(() => {
                   const groups = {}
                   sortedEvents.forEach(event => {
-                    const monthYear = format(parseISO(event.start_date), 'MMMM yyyy')
+                    const sd = event?.start_date ? parseISO(String(event.start_date).slice(0, 10)) : null
+                    if (!sd || !isValid(sd)) return
+                    const monthYear = format(sd, 'MMMM yyyy')
                     if (!groups[monthYear]) groups[monthYear] = []
                     groups[monthYear].push(event)
                   })
@@ -295,8 +313,10 @@ const StudentCalendarPage = () => {
                       <div className="grid gap-4 sm:grid-cols-2">
                         {monthEvents.map(event => {
                           const type = EVENT_TYPES[event.event_type]
+                          const sd = parseISO(String(event.start_date).slice(0, 10))
+                          const ed = event.end_date ? parseISO(String(event.end_date).slice(0, 10)) : null
                           return (
-                            <Card key={event.id} className="relative overflow-hidden border-[var(--color-border)] hover:border-[var(--color-brand)] transition-colors">
+                            <Card key={`${event.is_readonly ? 'holiday' : 'event'}-${event.id}`} className="relative overflow-hidden border-[var(--color-border)] hover:border-[var(--color-brand)] transition-colors">
                               <div 
                                 className="absolute top-0 left-0 w-1.5 h-full" 
                                 style={{ backgroundColor: event.color || type?.color }} 
@@ -304,8 +324,8 @@ const StudentCalendarPage = () => {
                               <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
                                   <p className="text-[10px] font-bold uppercase tracking-widest text-[var(--color-text-muted)] mb-1">
-                                    {format(parseISO(event.start_date), 'EEE, MMM d')}
-                                    {event.end_date && event.end_date !== event.start_date && ` - ${format(parseISO(event.end_date), 'EEE, MMM d')}`}
+                                    {format(sd, 'EEE, MMM d')}
+                                    {ed && isValid(ed) && String(event.end_date).slice(0, 10) !== String(event.start_date).slice(0, 10) && ` - ${format(ed, 'EEE, MMM d')}`}
                                   </p>
                                   <h4 className="font-bold text-[var(--color-text-primary)] mb-2 line-clamp-1">{event.title}</h4>
                                   <div className="flex flex-wrap items-center gap-3">
@@ -320,7 +340,7 @@ const StudentCalendarPage = () => {
                                     </Badge>
                                     <span className="flex items-center gap-1 text-[11px] font-medium text-[var(--color-text-muted)]">
                                       <Clock size={12} />
-                                      {event.is_all_day ? 'All Day' : `${event.start_time} - ${event.end_time}`}
+                                      {event.is_all_day ? 'All Day' : `${formatTime(event.start_time)}${event.end_time ? ` - ${formatTime(event.end_time)}` : ''}`}
                                     </span>
                                   </div>
                                 </div>

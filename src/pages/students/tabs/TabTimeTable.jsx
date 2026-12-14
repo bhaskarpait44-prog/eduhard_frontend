@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Clock, Calendar, GraduationCap } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Clock, Calendar, ChevronLeft, ChevronRight } from 'lucide-react'
 import { getInitials } from '@/utils/helpers'
 import api from '@/api/axios'
 import EmptyState from '@/components/ui/EmptyState'
@@ -7,7 +7,18 @@ import EmptyState from '@/components/ui/EmptyState'
 const TabTimeTable = ({ studentId }) => {
   const [timetable, setTimetable] = useState([])
   const [loading, setLoading] = useState(true)
+  const gridRef = useRef(null)
+  const [canScroll, setCanScroll] = useState({ left: false, right: false })
   const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+
+  const updateScroll = useCallback(() => {
+    const el = gridRef.current
+    if (!el) return
+    setCanScroll({
+      left: el.scrollLeft > 4,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+    })
+  }, [])
 
   useEffect(() => {
     const fetchTimetable = async () => {
@@ -22,6 +33,27 @@ const TabTimeTable = ({ studentId }) => {
     }
     if (studentId) fetchTimetable()
   }, [studentId])
+
+  useEffect(() => {
+    const el = gridRef.current
+    if (!el) return
+    updateScroll()
+
+    const handleWheel = (e) => {
+      if (el.scrollWidth <= el.clientWidth) return
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault()
+        el.scrollLeft += e.deltaY
+      }
+    }
+
+    el.addEventListener('wheel', handleWheel, { passive: false })
+    window.addEventListener('resize', updateScroll)
+    return () => {
+      el.removeEventListener('wheel', handleWheel)
+      window.removeEventListener('resize', updateScroll)
+    }
+  }, [updateScroll, loading, timetable.length])
 
   if (loading) return (
     <div className="grid grid-cols-1 md:grid-cols-5 gap-4 animate-pulse">
@@ -48,13 +80,39 @@ const TabTimeTable = ({ studentId }) => {
 
   return (
     <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-hidden">
-      <div className="p-4 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/40">
+      <div className="p-4 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/40 flex items-center justify-between gap-2">
         <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
           <Clock size={16} className="text-indigo-600 dark:text-indigo-400" /> Weekly Schedule
         </h3>
+        {(canScroll.left || canScroll.right) && (
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!canScroll.left}
+              onClick={() => gridRef.current?.scrollBy({ left: -240, behavior: 'smooth' })}
+              aria-label="Scroll timetable left"
+              className="p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:text-indigo-600 disabled:opacity-40"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <button
+              type="button"
+              disabled={!canScroll.right}
+              onClick={() => gridRef.current?.scrollBy({ left: 240, behavior: 'smooth' })}
+              aria-label="Scroll timetable right"
+              className="p-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:text-indigo-600 disabled:opacity-40"
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="flex overflow-x-auto divide-x divide-gray-100 dark:divide-gray-700 no-scrollbar">
+      <div
+        ref={gridRef}
+        onScroll={updateScroll}
+        className="flex overflow-x-auto divide-x divide-gray-100 dark:divide-gray-700 scroll-smooth"
+      >
         {days.map(day => {
           const slots = grouped[day]
           if (slots.length === 0) return null

@@ -142,6 +142,9 @@ export const ROUTES = {
   TEACHERS: '/teachers',
   TEACHER_DETAIL: '/teachers/:id',
   TEACHER_NEW: '/teachers/new',
+  ADMIN_TEACHER_ASSIGNMENTS: '/admin/teacher-assignments',
+  ADMIN_TIMETABLE: '/admin/timetable',
+  ADMIN_WORKFLOWS: '/admin/workflow',
   ADMIN_TEACHER_CONTROL: '/admin/teacher-control',
   ADMIN_NOTICES: '/admin/notices',
 

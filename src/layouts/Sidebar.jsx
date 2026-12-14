@@ -291,9 +291,11 @@ const getNavGroups = (user) => {
           path: '#',           
           roles: [ROLES.ADMIN],
           children: [
-            { label: 'Admit Teacher',   icon: 'UserPlus',       path: ROUTES.TEACHER_NEW,           roles: [ROLES.ADMIN] },
-            { label: 'Teacher List',    icon: 'List',           path: ROUTES.TEACHERS,              roles: [ROLES.ADMIN] },
-            { label: 'Teacher Control', icon: 'ShieldEllipsis', path: ROUTES.ADMIN_TEACHER_CONTROL, roles: [ROLES.ADMIN] },
+            { label: 'Admit Teacher',      icon: 'UserPlus',      path: ROUTES.TEACHER_NEW,               roles: [ROLES.ADMIN] },
+            { label: 'Teacher List',       icon: 'List',          path: ROUTES.TEACHERS,                  roles: [ROLES.ADMIN] },
+            { label: 'Teacher Assignment', icon: 'School2',       path: ROUTES.ADMIN_TEACHER_ASSIGNMENTS, roles: [ROLES.ADMIN] },
+            { label: 'Teacher Timetable',  icon: 'CalendarRange', path: ROUTES.ADMIN_TIMETABLE,           roles: [ROLES.ADMIN] },
+            { label: 'Teacher Workflow',   icon: 'ShieldCheck',   path: ROUTES.ADMIN_WORKFLOWS,           roles: [ROLES.ADMIN] },
           ]
         },
       ],

@@ -747,6 +747,7 @@ const StudentsPage = () => {
             value={idCardFilters.class_id}
             onChange={async (e) => {
               const classId = e.target.value
+              setBulkIDData(null)
               setIdCardFilters(prev => ({ ...prev, class_id: classId, section_id: '' }))
               if (classId) {
                 try {
@@ -770,7 +771,10 @@ const StudentsPage = () => {
           <Select
             label="Section"
             value={idCardFilters.section_id}
-            onChange={e => setIdCardFilters(prev => ({ ...prev, section_id: e.target.value }))}
+            onChange={e => {
+              setBulkIDData(null)
+              setIdCardFilters(prev => ({ ...prev, section_id: e.target.value }))
+            }}
             disabled={!idCardFilters.class_id}
             options={idCardSections.map(sec => ({
               value: sec.id,
@@ -784,7 +788,10 @@ const StudentsPage = () => {
               Cancel
             </Button>
             {bulkIDData ? (
-              <BulkIDCardsDownload data={bulkIDData} fileName={`IDCards_Class_${idCardFilters.class_id}.pdf`} />
+              <BulkIDCardsDownload
+                data={bulkIDData}
+                fileName={`IDCards_${(classes.find(c => String(c.id) === String(idCardFilters.class_id))?.display_name || `Class_${idCardFilters.class_id}`).replace(/[^a-z0-9-_]+/gi, '_')}.pdf`}
+              />
             ) : (
               <Button 
                 icon={IdCard} 

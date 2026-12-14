@@ -468,9 +468,10 @@ const ClassListPage = () => {
         ? await downloadSimpleClassStudentsPdf(downloadClassId, params)
         : await downloadClassStudentsPdf(downloadClassId, params)
 
-      const className = classes.find((cls) => String(cls.id) === String(downloadClassId))?.name || 'class'
+      const selectedCls = classes.find((cls) => String(cls.id) === String(downloadClassId))
+      const className = selectedCls?.display_name || selectedCls?.name || 'class'
       const suffix = isSimple ? 'roster' : 'students'
-      downloadBlob(response, `${className.replace(/[^a-z0-9-_]+/gi, '-')}-${suffix}.pdf`)
+      downloadBlob(response, `${className.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-|-$/g, '')}-${suffix}.pdf`)
       
       setDownloadModal(false)
       toastSuccess('Class PDF downloaded successfully.')

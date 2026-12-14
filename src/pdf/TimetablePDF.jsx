@@ -113,8 +113,10 @@ const styles = StyleSheet.create({
   colListRoom: { width: '55pt', textAlign: 'center' },
 });
 
-export const TimetablePDF = ({ mode, slots, periodTimes, school, session, sections, filterClassName, filterTeacherName }) => {
+export const TimetablePDF = ({ mode, slots, periodTimes, breaks = [], showSaturday = true, school, session, sections, filterClassName, filterTeacherName }) => {
   const isFiltered = filterClassName || filterTeacherName;
+  const activeDays = showSaturday ? DAYS : DAYS.slice(0, 5);
+  const dayColStyle = showSaturday ? styles.colDay : { width: '132pt' };
 
   if (mode === 'all_classes' && Array.isArray(sections)) {
     const periods = Object.keys(periodTimes).map(Number).sort((a, b) => a - b);
@@ -143,8 +145,8 @@ export const TimetablePDF = ({ mode, slots, periodTimes, school, session, sectio
                     <View style={styles.colPeriod}>
                       <Text style={styles.tableHeaderCell}>Period</Text>
                     </View>
-                    {DAYS.map((day) => (
-                      <View key={day} style={styles.colDay}>
+                    {activeDays.map((day) => (
+                      <View key={day} style={dayColStyle}>
                         <Text style={styles.tableHeaderCell}>{DAY_LABELS[day]}</Text>
                       </View>
                     ))}
@@ -154,30 +156,40 @@ export const TimetablePDF = ({ mode, slots, periodTimes, school, session, sectio
                     const isEven = idx % 2 === 0;
                     const rowStyle = [styles.tableRow, isEven ? styles.tableRowEven : styles.tableRowOdd];
                     const time = periodTimes[p] || { start: '—', end: '—' };
+                    const matchingBreaks = (breaks || []).filter((b) => Number(b.afterPeriod) === p);
 
                     return (
-                      <View key={p} style={rowStyle} wrap={false}>
-                        <View style={styles.colPeriod}>
-                          <Text style={styles.periodLabel}>Period {p}</Text>
-                          <Text style={styles.timeLabel}>{time.start} – {time.end}</Text>
+                      <React.Fragment key={p}>
+                        <View style={rowStyle} wrap={false}>
+                          <View style={styles.colPeriod}>
+                            <Text style={styles.periodLabel}>Period {p}</Text>
+                            <Text style={styles.timeLabel}>{time.start} – {time.end}</Text>
+                          </View>
+                          {activeDays.map((day) => {
+                            const daySlots = classSlots.filter(s => s.day_of_week === day && Number(s.period_number) === p);
+                            return (
+                              <View key={day} style={dayColStyle}>
+                                {daySlots.map((slot) => (
+                                  <View key={slot.id} style={{ marginVertical: 2 }}>
+                                    <Text style={styles.slotSubject}>{slot.subject_name}</Text>
+                                    <Text style={styles.slotSubtext}>{slot.teacher_name}</Text>
+                                    {slot.room_number && (
+                                      <Text style={[styles.slotSubtext, { fontSize: 6 }]}>Room {slot.room_number}</Text>
+                                    )}
+                                  </View>
+                                ))}
+                              </View>
+                            );
+                          })}
                         </View>
-                        {DAYS.map((day) => {
-                          const daySlots = classSlots.filter(s => s.day_of_week === day && Number(s.period_number) === p);
-                          return (
-                            <View key={day} style={styles.colDay}>
-                              {daySlots.map((slot) => (
-                                <View key={slot.id} style={{ marginVertical: 2 }}>
-                                  <Text style={styles.slotSubject}>{slot.subject_name}</Text>
-                                  <Text style={styles.slotSubtext}>{slot.teacher_name}</Text>
-                                  {slot.room_number && (
-                                    <Text style={[styles.slotSubtext, { fontSize: 6 }]}>Room {slot.room_number}</Text>
-                                  )}
-                                </View>
-                              ))}
-                            </View>
-                          );
-                        })}
-                      </View>
+                        {matchingBreaks.map((brk, bIdx) => (
+                          <View key={`brk-${p}-${bIdx}`} style={[styles.tableRow, { minHeight: 20, backgroundColor: '#FEF3C7', justifyContent: 'center' }]} wrap={false}>
+                            <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#92400E', textAlign: 'center' }}>
+                              {brk.label || 'Break'} ({brk.start} – {brk.end})
+                            </Text>
+                          </View>
+                        ))}
+                      </React.Fragment>
                     );
                   })}
                 </View>
@@ -214,8 +226,8 @@ export const TimetablePDF = ({ mode, slots, periodTimes, school, session, sectio
                 <View style={styles.colPeriod}>
                   <Text style={styles.tableHeaderCell}>Period</Text>
                 </View>
-                {DAYS.map((day) => (
-                  <View key={day} style={styles.colDay}>
+                {activeDays.map((day) => (
+                  <View key={day} style={dayColStyle}>
                     <Text style={styles.tableHeaderCell}>{DAY_LABELS[day]}</Text>
                   </View>
                 ))}
@@ -225,36 +237,46 @@ export const TimetablePDF = ({ mode, slots, periodTimes, school, session, sectio
                 const isEven = idx % 2 === 0;
                 const rowStyle = [styles.tableRow, isEven ? styles.tableRowEven : styles.tableRowOdd];
                 const time = periodTimes[p] || { start: '—', end: '—' };
+                const matchingBreaks = (breaks || []).filter((b) => Number(b.afterPeriod) === p);
 
                 return (
-                  <View key={p} style={rowStyle} wrap={false}>
-                    <View style={styles.colPeriod}>
-                      <Text style={styles.periodLabel}>Period {p}</Text>
-                      <Text style={styles.timeLabel}>{time.start} – {time.end}</Text>
+                  <React.Fragment key={p}>
+                    <View style={rowStyle} wrap={false}>
+                      <View style={styles.colPeriod}>
+                        <Text style={styles.periodLabel}>Period {p}</Text>
+                        <Text style={styles.timeLabel}>{time.start} – {time.end}</Text>
+                      </View>
+                      {activeDays.map((day) => {
+                        const daySlots = slots.filter(s => s.day_of_week === day && Number(s.period_number) === p);
+                        return (
+                          <View key={day} style={dayColStyle}>
+                            {daySlots.map((slot) => (
+                              <View key={slot.id} style={{ marginVertical: 2 }}>
+                                <Text style={styles.slotSubject}>{slot.subject_name}</Text>
+                                {filterTeacherName ? (
+                                  <Text style={styles.slotSubtext}>
+                                    {slot.class_name} ({slot.section_name})
+                                  </Text>
+                                ) : (
+                                  <Text style={styles.slotSubtext}>{slot.teacher_name}</Text>
+                                )}
+                                {slot.room_number && (
+                                  <Text style={[styles.slotSubtext, { fontSize: 6 }]}>Room {slot.room_number}</Text>
+                                )}
+                              </View>
+                            ))}
+                          </View>
+                        );
+                      })}
                     </View>
-                    {DAYS.map((day) => {
-                      const daySlots = slots.filter(s => s.day_of_week === day && Number(s.period_number) === p);
-                      return (
-                        <View key={day} style={styles.colDay}>
-                          {daySlots.map((slot) => (
-                            <View key={slot.id} style={{ marginVertical: 2 }}>
-                              <Text style={styles.slotSubject}>{slot.subject_name}</Text>
-                              {filterTeacherName ? (
-                                <Text style={styles.slotSubtext}>
-                                  {slot.class_name} ({slot.section_name})
-                                </Text>
-                              ) : (
-                                <Text style={styles.slotSubtext}>{slot.teacher_name}</Text>
-                              )}
-                              {slot.room_number && (
-                                <Text style={[styles.slotSubtext, { fontSize: 6 }]}>Room {slot.room_number}</Text>
-                              )}
-                            </View>
-                          ))}
-                        </View>
-                      );
-                    })}
-                  </View>
+                    {matchingBreaks.map((brk, bIdx) => (
+                      <View key={`fbrk-${p}-${bIdx}`} style={[styles.tableRow, { minHeight: 20, backgroundColor: '#FEF3C7', justifyContent: 'center' }]} wrap={false}>
+                        <Text style={{ fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#92400E', textAlign: 'center' }}>
+                          {brk.label || 'Break'} ({brk.start} – {brk.end})
+                        </Text>
+                      </View>
+                    ))}
+                  </React.Fragment>
                 );
               })}
             </View>

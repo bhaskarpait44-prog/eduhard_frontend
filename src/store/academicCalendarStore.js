@@ -4,17 +4,24 @@ import * as api from '@/api/academicCalendarApi'
 
 const getErrMsg = (err) => err?.response?.data?.message || err?.message || 'Request failed'
 
+const isMatchingEvent = (ev, id) => !ev.is_readonly && Number(ev.id) === Number(id)
+
+const sortByStartDate = (a, b) =>
+  String(a?.start_date || '').localeCompare(String(b?.start_date || ''))
+
 const useAcademicCalendarStore = create((set, get) => ({
   events      : [],
   isLoading   : false,
   isSaving    : false,
   error       : null,
+  _fetchSeq   : 0,
   activeMonth : new Date().getMonth() + 1,
   activeYear  : new Date().getFullYear(),
   filterType  : null, // 'exam' | 'holiday' | ... | null (show all)
 
   fetchEvents: async (sessionId, month, year) => {
-    set({ isLoading: true, error: null })
+    const seq = get()._fetchSeq + 1
+    set({ isLoading: true, error: null, _fetchSeq: seq })
     try {
       const params = { session_id: sessionId }
       if (month && year) {
@@ -22,17 +29,20 @@ const useAcademicCalendarStore = create((set, get) => ({
         params.year = year
       }
       const res = await api.listEvents(params)
+      if (get()._fetchSeq !== seq) return { success: false, stale: true }
       set({ events: res.data || [], isLoading: false })
       return { success: true, data: res.data }
     } catch (err) {
+      if (get()._fetchSeq !== seq) return { success: false, stale: true }
       const msg = getErrMsg(err)
-      set({ isLoading: false, error: msg })
+      set({ events: [], isLoading: false, error: msg })
       return { success: false, message: msg }
     }
   },
 
   fetchStudentEvents: async (sessionId, month, year) => {
-    set({ isLoading: true, error: null })
+    const seq = get()._fetchSeq + 1
+    set({ isLoading: true, error: null, _fetchSeq: seq })
     try {
       const params = { session_id: sessionId }
       if (month && year) {
@@ -40,11 +50,13 @@ const useAcademicCalendarStore = create((set, get) => ({
         params.year = year
       }
       const res = await api.listStudentEvents(params)
+      if (get()._fetchSeq !== seq) return { success: false, stale: true }
       set({ events: res.data || [], isLoading: false })
       return { success: true, data: res.data }
     } catch (err) {
+      if (get()._fetchSeq !== seq) return { success: false, stale: true }
       const msg = getErrMsg(err)
-      set({ isLoading: false, error: msg })
+      set({ events: [], isLoading: false, error: msg })
       return { success: false, message: msg }
     }
   },
@@ -53,9 +65,9 @@ const useAcademicCalendarStore = create((set, get) => ({
     set({ isSaving: true, error: null })
     try {
       const res = await api.createEvent(data)
-      set(state => ({ 
-        events: [res.data, ...state.events].sort((a, b) => new Date(a.start_date) - new Date(b.start_date)),
-        isSaving: false 
+      set(state => ({
+        events: [res.data, ...state.events].sort(sortByStartDate),
+        isSaving: false,
       }))
       return { success: true, data: res.data }
     } catch (err) {
@@ -70,8 +82,8 @@ const useAcademicCalendarStore = create((set, get) => ({
     try {
       const res = await api.updateEvent(id, data)
       set(state => ({
-        events: state.events.map(ev => ev.id === id ? res.data : ev).sort((a, b) => new Date(a.start_date) - new Date(b.start_date)),
-        isSaving: false
+        events: state.events.map(ev => (isMatchingEvent(ev, id) ? res.data : ev)).sort(sortByStartDate),
+        isSaving: false,
       }))
       return { success: true, data: res.data }
     } catch (err) {
@@ -86,8 +98,8 @@ const useAcademicCalendarStore = create((set, get) => ({
     try {
       await api.deleteEvent(id)
       set(state => ({
-        events: state.events.filter(ev => ev.id !== id),
-        isSaving: false
+        events: state.events.filter(ev => !isMatchingEvent(ev, id)),
+        isSaving: false,
       }))
       return { success: true }
     } catch (err) {
@@ -102,8 +114,8 @@ const useAcademicCalendarStore = create((set, get) => ({
     try {
       const res = await api.togglePublish(id)
       set(state => ({
-        events: state.events.map(ev => ev.id === id ? res.data : ev),
-        isSaving: false
+        events: state.events.map(ev => (isMatchingEvent(ev, id) ? res.data : ev)),
+        isSaving: false,
       }))
       return { success: true, data: res.data }
     } catch (err) {
@@ -124,7 +136,16 @@ const useAcademicCalendarStore = create((set, get) => ({
       const blob = await api.downloadCalendarPdf(params)
       return blob
     } catch (err) {
-      console.error('PDF Download error:', err)
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const text = await err.response.data.text()
+          const parsed = JSON.parse(text)
+          if (parsed?.message) throw new Error(parsed.message)
+        } catch (parseErr) {
+          if (parseErr instanceof SyntaxError) throw err
+          throw parseErr
+        }
+      }
       throw err
     }
   },

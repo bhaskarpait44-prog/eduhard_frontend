@@ -9,10 +9,11 @@ export { cn } from './cn'
  */
 export const getFileUrl = (path) => {
   if (!path) return ''
-  if (path.startsWith('http')) return path
+  const normalized = String(path).replace(/\\/g, '/').trim()
+  if (/^(https?:|blob:|data:)/i.test(normalized)) return normalized
   // Derive server root from API base URL (removes /api)
   const baseUrl = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/api\/?$/, '')
-  return `${baseUrl}/${path}`
+  return `${baseUrl}/${normalized.replace(/^\/+/, '')}`
 }
 
 /**

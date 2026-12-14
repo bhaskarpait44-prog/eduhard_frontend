@@ -124,16 +124,16 @@ const Header = ({ onMenuClick }) => {
             {
               id          : 'pending_leaves',
               title       : 'Teacher leave applications',
-              description : 'New leave requests are waiting in Workflow Controls.',
+              description : 'New leave requests are waiting in Teacher Workflow.',
               count       : Number(counts.pending_leaves || 0),
-              route       : ROUTES.ADMIN_TEACHER_CONTROL,
+              route       : ROUTES.ADMIN_WORKFLOWS,
             },
             {
               id          : 'pending_corrections',
               title       : 'Profile correction requests',
               description : 'Teacher profile updates are waiting for admin review.',
               count       : Number(counts.pending_corrections || 0),
-              route       : ROUTES.ADMIN_TEACHER_CONTROL,
+              route       : ROUTES.ADMIN_WORKFLOWS,
             },
             totalUpiPending > 0 && dismissedUpiCount !== totalUpiPending && {
               id          : 'pending_upi_requests',

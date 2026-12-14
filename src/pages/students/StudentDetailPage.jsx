@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useRef } from 'react'
+import { useEffect, useState, useMemo, useRef, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, Trash2, BookOpen, ScrollText,
@@ -11,6 +11,7 @@ import {
 import useAdminStudentStore from '@/store/studentStore'
 import usePageTitle from '@/hooks/usePageTitle'
 import useToast from '@/hooks/useToast'
+import useAuthorizedFileUrl from '@/hooks/useAuthorizedFileUrl'
 import Button from '@/components/ui/Button'
 import Input from '@/components/ui/Input'
 import Modal from '@/components/ui/Modal'
@@ -27,7 +28,7 @@ import TabResults from './tabs/TabResults'
 import TabFees from './tabs/TabFees'
 import TabHealth from './tabs/TabHealth'
 import TabFamily from './tabs/TabFamily'
-import TabServices from './tabs/TabServices'
+import TabTransport from './tabs/TabTransport'
 import TabLibrary from './tabs/TabLibrary'
 import TabTimeTable from './tabs/TabTimeTable'
 import useAttendanceStore from '@/store/attendanceStore'
@@ -49,7 +50,7 @@ const TABS = [
   { key: 'health',     label: 'Health',             icon: Heart },
   { key: 'library',    label: 'Library',            icon: Library },
   { key: 'family',     label: 'Family',             icon: Users },
-  { key: 'services',   label: 'Services',           icon: Truck },
+  { key: 'services',   label: 'Transport',          icon: Truck },
   { key: 'audit',      label: 'Audit Log',          icon: History },
 ]
 
@@ -68,7 +69,6 @@ const StudentDetailPage = () => {
   const { isAdmin } = useAuth()
   const { can } = usePermissions()
   const canManageMedia = isAdmin || can('students.edit') || can('students.create')
-  const [photoLoadError, setPhotoLoadError] = useState(false)
   const {
     selectedStudent: student,
     fetchStudent,
@@ -79,9 +79,22 @@ const StudentDetailPage = () => {
     fetchTCData,
     isSaving,
   } = useAdminStudentStore()
+  const { url: studentPhotoUrl, error: photoLoadError } = useAuthorizedFileUrl(student?.photo_path)
 
   const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'details')
   const [pageLoading, setPageLoading] = useState(true)
+  const tabsRef = useRef(null)
+  const [tabScroll, setTabScroll] = useState({ left: false, right: false })
+
+  const updateTabScroll = useCallback(() => {
+    const el = tabsRef.current
+    if (!el) return
+    const { scrollLeft, scrollWidth, clientWidth } = el
+    setTabScroll({
+      left: scrollLeft > 4,
+      right: scrollLeft + clientWidth < scrollWidth - 4,
+    })
+  }, [])
   
   /* Modals */
   const [passwordOpen, setPasswordOpen] = useState(false)
@@ -129,9 +142,39 @@ const StudentDetailPage = () => {
     if (TABS.some(item => item.key === tab)) setActiveTab(tab)
   }, [searchParams])
 
+  useEffect(() => {
+    const el = tabsRef.current
+    if (!el) return
+
+    updateTabScroll()
+
+    const handleWheel = (e) => {
+      if (el.scrollWidth <= el.clientWidth) return
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault()
+        el.scrollLeft += e.deltaY
+      }
+    }
+
+    el.addEventListener('wheel', handleWheel, { passive: false })
+    window.addEventListener('resize', updateTabScroll)
+    return () => {
+      el.removeEventListener('wheel', handleWheel)
+      window.removeEventListener('resize', updateTabScroll)
+    }
+  }, [updateTabScroll, pageLoading, student?.id])
+
+  const scrollTabs = (direction) => {
+    const el = tabsRef.current
+    if (!el) return
+    el.scrollBy({ left: direction * 220, behavior: 'smooth' })
+  }
+
   const handleTabChange = (tab) => {
     setActiveTab(tab)
     setSearchParams(tab === 'details' ? {} : { tab })
+    const btn = tabsRef.current?.querySelector(`[data-tab-key="${tab}"]`)
+    btn?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
   }
 
   const handleResetPassword = async () => {
@@ -281,16 +324,15 @@ const StudentDetailPage = () => {
           <div className="p-6 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm space-y-6">
             <div className="flex flex-col items-center text-center">
               <div
-                className={`relative group ${student.photo_path && !photoLoadError ? 'cursor-pointer' : ''}`}
-                onClick={() => student.photo_path && !photoLoadError && setPreviewOpen(true)}
+                className={`relative group ${studentPhotoUrl && !photoLoadError ? 'cursor-pointer' : ''}`}
+                onClick={() => studentPhotoUrl && !photoLoadError && setPreviewOpen(true)}
               >
                 <div className="w-24 h-24 rounded-2xl overflow-hidden shadow-md border-4 border-white dark:border-gray-700 flex items-center justify-center bg-indigo-600 mx-auto">
-                  {student.photo_path && !photoLoadError ? (
+                  {studentPhotoUrl && !photoLoadError ? (
                     <img
-                      src={getFileUrl(student.photo_path)}
+                      src={studentPhotoUrl}
                       alt={fullName}
                       className="w-full h-full object-cover"
-                      onError={() => setPhotoLoadError(true)}
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-white text-3xl font-bold">
@@ -322,7 +364,7 @@ const StudentDetailPage = () => {
                   studentId={student.id}
                   hasPhoto={Boolean(student.photo_path && !photoLoadError)}
                   onUpdated={() => {
-                    setPhotoLoadError(false)
+                    setDocs((p) => ({ ...p, id: null }))
                     fetchStudent(id)
                   }}
                 />
@@ -404,23 +446,57 @@ const StudentDetailPage = () => {
         {/* ── Right Content ── */}
         <div className="min-w-0 space-y-6">
           {/* Tabs */}
-          <div className="flex overflow-x-auto no-scrollbar border-b border-gray-200 dark:border-gray-700">
-            {TABS.map(tab => {
-              const active = activeTab === tab.key
-              return (
-                <button
-                  key={tab.key}
-                  onClick={() => handleTabChange(tab.key)}
-                  className={`flex items-center gap-2 px-6 py-4 text-xs font-bold whitespace-nowrap border-b-2 transition-all duration-300 ease-in-out ${
-                    active 
-                      ? 'border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400' 
-                      : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:border-indigo-500'
-                  }`}
-                >
-                  <tab.icon size={16} /> {tab.label}
-                </button>
-              )
-            })}
+          <div className="relative border-b border-gray-200 dark:border-gray-700">
+            {tabScroll.left && (
+              <button
+                type="button"
+                onClick={() => scrollTabs(-1)}
+                aria-label="Scroll tabs left"
+                className="absolute left-0 top-0 bottom-0 z-10 flex items-center px-1.5 bg-gradient-to-r from-gray-50 via-gray-50/95 to-transparent dark:from-gray-900 dark:via-gray-900/95 text-gray-600 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400"
+              >
+                <span className="p-1 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm">
+                  <ChevronLeft size={14} />
+                </span>
+              </button>
+            )}
+
+            <div
+              ref={tabsRef}
+              onScroll={updateTabScroll}
+              className="flex overflow-x-auto no-scrollbar scroll-smooth"
+            >
+              {TABS.map(tab => {
+                const active = activeTab === tab.key
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    data-tab-key={tab.key}
+                    onClick={() => handleTabChange(tab.key)}
+                    className={`shrink-0 flex items-center gap-2 px-5 py-3.5 text-xs font-bold whitespace-nowrap border-b-2 transition-all duration-300 ease-in-out ${
+                      active 
+                        ? 'border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400' 
+                        : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:border-indigo-500'
+                    }`}
+                  >
+                    <tab.icon size={16} /> {tab.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            {tabScroll.right && (
+              <button
+                type="button"
+                onClick={() => scrollTabs(1)}
+                aria-label="Scroll tabs right"
+                className="absolute right-0 top-0 bottom-0 z-10 flex items-center px-1.5 bg-gradient-to-l from-gray-50 via-gray-50/95 to-transparent dark:from-gray-900 dark:via-gray-900/95 text-gray-600 dark:text-gray-300 hover:text-indigo-600 dark:hover:text-indigo-400"
+              >
+                <span className="p-1 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-sm">
+                  <ChevronRIcon size={14} />
+                </span>
+              </button>
+            )}
           </div>
 
           {/* Tab Content */}
@@ -429,16 +505,17 @@ const StudentDetailPage = () => {
             {activeTab === 'attendance' && <TabAttendance enrollmentId={enrollment?.id} />}
             {activeTab === 'fees' && <TabFees enrollmentId={enrollment?.id} />}
             {activeTab === 'results' && <TabResults studentId={student.id} />}
-            {activeTab === 'health' && <TabHealth studentId={student.id} isAdmin={isAdmin} />}
+            {activeTab === 'health' && <TabHealth studentId={student.id} isAdmin={isAdmin} studentBloodGroup={student.blood_group} />}
             {activeTab === 'library' && <TabLibrary student={student} />}
             {activeTab === 'family' && <TabFamily student={student} />}
-            {activeTab === 'services' && <TabServices student={student} />}
+            {activeTab === 'services' && <TabTransport student={student} />}
             {activeTab === 'audit' && <TabAuditLog studentId={student.id} />}
             {activeTab === 'details' && (
               <TabDetails
                 student={student}
                 canManageMedia={canManageMedia}
                 onMediaChanged={() => fetchStudent(id)}
+                onOpenCredentials={() => setPasswordOpen(true)}
               />
             )}
           </div>
@@ -584,19 +661,31 @@ const StudentDetailPage = () => {
       {/* Image Preview Modal */}
       <Modal open={previewOpen} onClose={() => setPreviewOpen(false)} title="Profile Photo" size="md">
         <div className="flex justify-center p-2 bg-gray-50 dark:bg-gray-900/50 rounded-xl">
-          <img 
-            src={getFileUrl(student.photo_path)} 
-            alt={fullName} 
-            className="max-w-full max-h-[70vh] rounded-xl shadow-lg object-contain"
-          />
+          {studentPhotoUrl && (
+            <img 
+              src={studentPhotoUrl} 
+              alt={fullName} 
+              className="max-w-full max-h-[70vh] rounded-xl shadow-lg object-contain"
+            />
+          )}
         </div>
       </Modal>
     </div>
   )
 }
 
-const TabDetails = ({ student, canManageMedia, onMediaChanged }) => {
+function formatAddress(address, city, state, pincode) {
+  const main = [address, city, state].filter(Boolean).join(', ')
+  const combined = [main, pincode].filter(Boolean).join(' ')
+  return combined || 'Not Provided'
+}
+
+const TabDetails = ({ student, canManageMedia, onMediaChanged, onOpenCredentials }) => {
   const documents = student.documents || []
+  const currentAddress = formatAddress(student.address, student.city, student.state, student.pincode)
+  const permanentAddress = student.is_permanent_same
+    ? currentAddress
+    : formatAddress(student.perm_address, student.perm_city, student.perm_state, student.perm_pincode)
   
   return (
     <div className="space-y-6">
@@ -608,19 +697,22 @@ const TabDetails = ({ student, canManageMedia, onMediaChanged }) => {
             name={student.father_name} 
             role="Father" 
             phone={student.father_phone} 
-            email={student.parent_email} 
+            email={student.parent_email}
+            onResetPassword={onOpenCredentials}
           />
           <ParentCard 
             name={student.mother_name} 
             role="Mother" 
             phone={student.mother_phone} 
             email={student.mother_email}
+            onResetPassword={onOpenCredentials}
           />
           <ParentCard 
             name={student.guardian_name || student.father_name} 
             role={`Guardian (${student.guardian_relation || 'Father'})`} 
             phone={student.guardian_phone || student.father_phone} 
             email={student.guardian_email}
+            onResetPassword={onOpenCredentials}
           />
         </div>
       </div>
@@ -638,8 +730,8 @@ const TabDetails = ({ student, canManageMedia, onMediaChanged }) => {
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm p-6">
           <h3 className="text-base font-bold text-gray-900 dark:text-gray-100 mb-6">Address</h3>
           <div className="space-y-6">
-            <AddressRow icon={MapPin} label="Current Address" value={`${student.address || ''}, ${student.city || ''}, ${student.state || ''} ${student.pincode || ''}`.trim() || 'Not Provided'} />
-            <AddressRow icon={ArrowRightLeft} label="Permanent Address" value={student.is_permanent_same ? `${student.address || ''}, ${student.city || ''}, ${student.state || ''} ${student.pincode || ''}`.trim() : `${student.perm_address || ''}, ${student.perm_city || ''}, ${student.perm_state || ''} ${student.perm_pincode || ''}`.trim() || 'Not Provided'} />
+            <AddressRow icon={MapPin} label="Current Address" value={currentAddress} />
+            <AddressRow icon={ArrowRightLeft} label="Permanent Address" value={permanentAddress} />
           </div>
         </div>
       </div>
@@ -664,7 +756,7 @@ const TabDetails = ({ student, canManageMedia, onMediaChanged }) => {
   )
 }
 
-const ParentCard = ({ name, role, phone, email }) => (
+const ParentCard = ({ name, role, phone, email, onResetPassword }) => (
   <div className="flex items-center justify-between p-4 rounded-xl border border-gray-100 dark:border-gray-700/60 bg-gray-50/50 dark:bg-gray-800/40 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors">
     <div className="flex items-center gap-4 flex-1">
       <div className="h-12 w-12 rounded-lg overflow-hidden bg-white dark:bg-gray-700 border border-gray-100 dark:border-gray-600 shadow-sm">
@@ -687,7 +779,12 @@ const ParentCard = ({ name, role, phone, email }) => (
         <p className="text-xs font-semibold text-gray-900 dark:text-gray-100 truncate max-w-[150px]">{email || '--'}</p>
       </div>
     </div>
-    <button className="p-2 text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors" title="Reset Password">
+    <button
+      type="button"
+      onClick={onResetPassword}
+      className="p-2 text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+      title="Reset Password"
+    >
       <KeyRound size={16} />
     </button>
   </div>
@@ -713,8 +810,10 @@ const TabAttendance = ({ enrollmentId }) => {
 
   useEffect(() => {
     if (!enrollmentId) return
-    const from = new Date(year, month, 1).toISOString().split('T')[0]
-    const to = new Date(year, month + 1, 0).toISOString().split('T')[0]
+    const pad2 = (n) => String(n).padStart(2, '0')
+    const lastDay = new Date(year, month + 1, 0).getDate()
+    const from = `${year}-${pad2(month + 1)}-01`
+    const to = `${year}-${pad2(month + 1)}-${pad2(lastDay)}`
     fetchStudentAttendance(enrollmentId, { from, to })
   }, [year, month, enrollmentId, fetchStudentAttendance])
 

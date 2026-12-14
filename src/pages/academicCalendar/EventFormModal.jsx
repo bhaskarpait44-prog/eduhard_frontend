@@ -1,5 +1,5 @@
 // src/pages/academicCalendar/EventFormModal.jsx
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import * as z from 'zod'
@@ -14,7 +14,7 @@ import useToast from '@/hooks/useToast'
 import { format, isValid } from 'date-fns'
 
 const schema = z.object({
-  title: z.string().min(3, 'Title is too short').max(200),
+  title: z.string().trim().min(3, 'Title must be at least 3 characters').max(200),
   event_type: z.enum(['exam', 'holiday', 'fee_deadline', 'meeting', 'sports', 'cultural', 'result', 'other']),
   start_date: z.string().min(1, 'Start date is required'),
   end_date: z.string().min(1, 'End date is required'),
@@ -27,9 +27,15 @@ const schema = z.object({
   color: z.string().regex(/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/, 'Invalid hex color').optional().nullable(),
   is_published: z.boolean().default(false),
   notify_on_publish: z.boolean().default(false),
-}).refine(data => new Date(data.end_date) >= new Date(data.start_date), {
-  message: "End date cannot be before start date",
-  path: ["end_date"]
+}).refine(data => data.end_date >= data.start_date, {
+  message: 'End date cannot be before start date',
+  path: ['end_date'],
+}).refine(data => {
+  if (data.is_all_day) return true
+  return Boolean(data.start_time && data.start_time.trim())
+}, {
+  message: 'Start time is required when All Day is unchecked',
+  path: ['start_time'],
 }).refine(data => {
   if (data.is_all_day || !data.start_time || !data.end_time) return true
   if (data.start_date === data.end_date) {
@@ -37,8 +43,8 @@ const schema = z.object({
   }
   return true
 }, {
-  message: "End time cannot be before start time on the same day",
-  path: ["end_time"]
+  message: 'End time cannot be before start time on the same day',
+  path: ['end_time'],
 })
 
 const EVENT_TYPES = [
@@ -65,11 +71,13 @@ const PRESET_COLORS = [
   '#7c3aed', '#db2777', '#0891b2', '#64748b'
 ]
 
-const EventFormModal = ({ isOpen, onClose, event, sessionId, defaultDate }) => {
+const EventFormModal = ({ isOpen, onClose, event, sessionId, defaultDate, session }) => {
   const { createEvent, updateEvent, isSaving, events } = useAcademicCalendarStore()
   const { classes, fetchClasses } = useClasses()
   const { toastSuccess, toastError } = useToast()
-  const [showAdvanced, setShowAdvanced] = useState(false)
+
+  const sessionStart = session?.start_date ? String(session.start_date).slice(0, 10) : undefined
+  const sessionEnd = session?.end_date ? String(session.end_date).slice(0, 10) : undefined
 
   const {
     register, handleSubmit, reset, watch, setValue,
@@ -97,11 +105,13 @@ const EventFormModal = ({ isOpen, onClose, event, sessionId, defaultDate }) => {
   const conflicts = useMemo(() => {
     if (!watchedStartDate || !watchedEndDate || !watchedEventType || !events) return []
     return events.filter(ev => {
-      if (event && ev.id === event.id) return false
-      const overlap = watchedStartDate <= ev.end_date && watchedEndDate >= ev.start_date
+      if (!ev.is_readonly && event && ev.id === event.id) return false
+      const evStart = String(ev.start_date || '').slice(0, 10)
+      const evEnd = String(ev.end_date || ev.start_date || '').slice(0, 10)
+      const overlap = watchedStartDate <= evEnd && watchedEndDate >= evStart
       if (!overlap) return false
-      if (watchedEventType === 'exam' && ev.event_type === 'holiday') return true
-      if (watchedEventType === 'holiday' && ev.event_type === 'exam') return true
+      if (watchedEventType !== 'holiday' && ev.event_type === 'holiday') return true
+      if (watchedEventType === 'holiday' && ev.event_type !== 'holiday') return true
       return false
     })
   }, [watchedStartDate, watchedEndDate, watchedEventType, event, events])
@@ -119,21 +129,32 @@ const EventFormModal = ({ isOpen, onClose, event, sessionId, defaultDate }) => {
       if (event) {
         reset({
           ...event,
-          target_class_id: event.target_class_id || '',
-          start_time: event.start_time || '',
-          end_time: event.end_time || '',
-          color: event.color || '#2563eb'
+          start_date: String(event.start_date || '').slice(0, 10),
+          end_date: String(event.end_date || event.start_date || '').slice(0, 10),
+          description: event.description || '',
+          target_class_id: event.target_class_id ? String(event.target_class_id) : '',
+          start_time: event.start_time ? String(event.start_time).slice(0, 5) : '',
+          end_time: event.end_time ? String(event.end_time).slice(0, 5) : '',
+          color: event.color || '#2563eb',
         })
       } else {
         const initialDateObj = defaultDate instanceof Date && isValid(defaultDate)
           ? defaultDate
           : (typeof defaultDate === 'string' && defaultDate ? new Date(`${defaultDate.slice(0, 10)}T00:00:00`) : new Date())
-        const initialDate = isValid(initialDateObj)
+        let initialDate = isValid(initialDateObj)
           ? format(initialDateObj, 'yyyy-MM-dd')
           : format(new Date(), 'yyyy-MM-dd')
+        if (sessionStart && initialDate < sessionStart) initialDate = sessionStart
+        if (sessionEnd && initialDate > sessionEnd) initialDate = sessionEnd
         reset({
+          title: '',
+          event_type: 'exam',
+          description: '',
           is_all_day: true,
           audience: 'everyone',
+          target_class_id: '',
+          start_time: '',
+          end_time: '',
           is_published: false,
           notify_on_publish: false,
           color: '#2563eb',
@@ -142,7 +163,7 @@ const EventFormModal = ({ isOpen, onClose, event, sessionId, defaultDate }) => {
         })
       }
     }
-  }, [isOpen, event, defaultDate, reset, fetchClasses])
+  }, [isOpen, event, defaultDate, sessionStart, sessionEnd, reset, fetchClasses])
 
   const onSubmit = async (data) => {
     const payload = {
@@ -210,6 +231,8 @@ const EventFormModal = ({ isOpen, onClose, event, sessionId, defaultDate }) => {
           <Input
             label="Start Date"
             type="date"
+            min={sessionStart}
+            max={sessionEnd}
             error={errors.start_date?.message}
             {...register('start_date')}
           />
@@ -217,6 +240,8 @@ const EventFormModal = ({ isOpen, onClose, event, sessionId, defaultDate }) => {
           <Input
             label="End Date"
             type="date"
+            min={watchedStartDate || sessionStart}
+            max={sessionEnd}
             error={errors.end_date?.message}
             {...register('end_date')}
           />
@@ -266,7 +291,7 @@ const EventFormModal = ({ isOpen, onClose, event, sessionId, defaultDate }) => {
               <input 
                 type="color" 
                 className="h-8 w-8 rounded-full border-none p-0 cursor-pointer overflow-hidden"
-                value={currentColor}
+                value={currentColor || '#2563eb'}
                 onChange={(e) => setValue('color', e.target.value)}
               />
             </div>
@@ -324,8 +349,8 @@ const EventFormModal = ({ isOpen, onClose, event, sessionId, defaultDate }) => {
                 <p className="text-xs font-bold">Scheduling Conflict Detected</p>
                 <div className="mt-1 text-[10px] space-y-1">
                   {conflicts.map(c => (
-                    <p key={c.id}>
-                      An <strong>{c.event_type}</strong> event ("{c.title}") is scheduled on this period ({c.start_date} to {c.end_date}).
+                    <p key={`${c.is_readonly ? 'holiday' : 'event'}-${c.id}`}>
+                      An <strong>{c.event_type}</strong> event (&ldquo;{c.title}&rdquo;) is scheduled on this period ({String(c.start_date).slice(0, 10)} to {String(c.end_date || c.start_date).slice(0, 10)}).
                     </p>
                   ))}
                 </div>

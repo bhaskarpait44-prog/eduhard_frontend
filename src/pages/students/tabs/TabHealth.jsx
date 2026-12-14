@@ -9,16 +9,18 @@ import Button from '@/components/ui/Button'
 import Input from '@/components/ui/Input'
 import Select from '@/components/ui/Select'
 import Modal from '@/components/ui/Modal'
+import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { formatDate } from '@/utils/helpers'
 import { healthProfileSchema, vaccinationSchema, incidentSchema } from '@/utils/validations'
 
-export default function TabHealth({ studentId, isAdmin }) {
+export default function TabHealth({ studentId, isAdmin, studentBloodGroup }) {
   const { profile, vaccinations, incidents, isLoading, fetchHealthData, updateProfile, addVaccination, deleteVaccination, addIncident, deleteIncident } = useHealthStore()
   const { toastSuccess, toastError } = useToast()
 
   const [editMode, setEditMode] = useState(false)
   const [vaxModal, setVaxModal] = useState(false)
   const [incModal, setIncModal] = useState(false)
+  const [confirmTarget, setConfirmTarget] = useState(null) // { type: 'vaccination' | 'incident', id, label }
 
   const profileForm = useForm({
     resolver: zodResolver(healthProfileSchema),
@@ -68,6 +70,22 @@ export default function TabHealth({ studentId, isAdmin }) {
     } catch (err) { toastError('Failed to record incident') }
   }
 
+  const handleConfirmDelete = async () => {
+    if (!confirmTarget) return
+    try {
+      if (confirmTarget.type === 'vaccination') {
+        await deleteVaccination(studentId, confirmTarget.id)
+        toastSuccess('Vaccination record deleted')
+      } else {
+        await deleteIncident(studentId, confirmTarget.id)
+        toastSuccess('Medical incident deleted')
+      }
+      setConfirmTarget(null)
+    } catch (err) {
+      toastError(err?.message || 'Failed to delete record')
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Basic Profile */}
@@ -104,7 +122,7 @@ export default function TabHealth({ studentId, isAdmin }) {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
             <div>
               <p className="text-xs text-gray-500 uppercase tracking-widest font-bold mb-1">Blood Group</p>
-              <p className="font-medium text-rose-600 dark:text-rose-400">{profile?.blood_group || '—'}</p>
+              <p className="font-medium text-rose-600 dark:text-rose-400">{profile?.blood_group || studentBloodGroup || '—'}</p>
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase tracking-widest font-bold mb-1">Height</p>
@@ -144,7 +162,7 @@ export default function TabHealth({ studentId, isAdmin }) {
                   <p className="text-xs text-gray-500 mt-1">Given: {v.date_administered ? formatDate(v.date_administered) : 'Unknown'}</p>
                   {v.next_due_date && <p className="text-xs text-indigo-500 font-medium">Due: {formatDate(v.next_due_date)}</p>}
                 </div>
-                {isAdmin && <button onClick={() => { if(window.confirm('Delete this record?')) deleteVaccination(studentId, v.id) }} className="text-gray-400 hover:text-red-500"><Trash2 size={14}/></button>}
+                {isAdmin && <button type="button" onClick={() => setConfirmTarget({ type: 'vaccination', id: v.id, label: v.vaccine_name })} className="text-gray-400 hover:text-red-500"><Trash2 size={14}/></button>}
               </div>
             ))}
           </div>
@@ -170,7 +188,7 @@ export default function TabHealth({ studentId, isAdmin }) {
                   <p className="text-sm font-medium mt-1">{i.description}</p>
                   {i.action_taken && <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">Action: {i.action_taken}</p>}
                 </div>
-                {isAdmin && <button onClick={() => { if(window.confirm('Delete this incident?')) deleteIncident(studentId, i.id) }} className="text-gray-400 hover:text-red-500"><Trash2 size={14}/></button>}
+                {isAdmin && <button type="button" onClick={() => setConfirmTarget({ type: 'incident', id: i.id, label: i.type })} className="text-gray-400 hover:text-red-500"><Trash2 size={14}/></button>}
               </div>
             ))}
           </div>
@@ -201,6 +219,16 @@ export default function TabHealth({ studentId, isAdmin }) {
           <div className="flex justify-end pt-2"><Button type="submit" loading={isLoading}>Save</Button></div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirmTarget)}
+        onClose={() => setConfirmTarget(null)}
+        onConfirm={handleConfirmDelete}
+        title={confirmTarget?.type === 'vaccination' ? 'Delete Vaccination Record' : 'Delete Medical Incident'}
+        description={`Are you sure you want to delete this ${confirmTarget?.type || 'record'}? This action cannot be undone.`}
+        confirmLabel="Delete"
+        loading={isLoading}
+      />
     </div>
   )
 }
